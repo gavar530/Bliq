@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Preserve user history database and preferences across reinstalls/updates -->
+    <include domain="database" path="bliq_database" />
+    <include domain="file" path="datastore/bliq_preferences.preferences_pb" />
+</full-backup-content>
