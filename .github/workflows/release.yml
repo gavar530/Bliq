@@ -42,7 +42,7 @@ jobs:
         run: |
           mkdir -p release_out
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$BLIQ_KEYSTORE_PASSWORD" ] && [ -n "$BLIQ_KEY_ALIAS" ] && [ -n "$BLIQ_KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "${{ github.workspace }}/release.keystore"
+            printf "%s" "$KEYSTORE_BASE64" | tr -d "[:space:]" | base64 -d > "${{ github.workspace }}/release.keystore"
             export BLIQ_KEYSTORE_FILE="${{ github.workspace }}/release.keystore"
             gradle assembleRelease bundleRelease
             cp app/build/outputs/apk/release/*.apk "release_out/Bliq-v${APP_VERSION}-release.apk"
