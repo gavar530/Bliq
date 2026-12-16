@@ -30,7 +30,7 @@ jobs:
         run: gradle testDebugUnitTest assembleDebug
 
       - name: Upload Debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: bliq-debug-apk
           path: app/build/outputs/apk/debug/*.apk
