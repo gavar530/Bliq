@@ -16,7 +16,7 @@
 git init
 git add .
 git status        # dekh lo koi .jks / keystore.properties list me na ho
-git commit -m "Bliq 1.1.0"
+git commit -m "Bliq 3.0.0"
 git branch -M main
 git remote add origin https://github.com/TUMHARA-NAAM/bliq.git
 git push -u origin main
@@ -39,3 +39,11 @@ git push -u origin main
 - `versionCode` hamesha badhao (2 → 3 → 4), `versionName` bhi badlo.
 - Wahi `applicationId` aur wahi signing key.
 - Agar database me naya column jode to `BliqDatabase.kt` me `version` badhao aur `Migration` likho (`PLAY_STORE_GUIDE.md` Step 5). Is se purani history safe rahegi.
+
+## 7. App ke andar kya naya hai (v3.0)
+- **Guide tab**: har feature ka live demo, kiske kaam ka hai, kaise use kare, aur **TRY IT** button.
+- **Motion tab**: har animation card khud chal kar dikhata hai, to pehle dekho phir chuno.
+- **Effects tab**: har effect ke liye WITHOUT / WITH side-by-side live demo.
+- **{time} / {date}**: text me likho, screen par live ghadi dikhegi.
+- **Naye phone par history**: Android cloud backup me history nahi jati (security ke liye). History sheet me **Backup** dabao, file nayi phone par **Restore** karo.
+- **Release se pehle**: `python3 scripts/check_release_ready.py` chalao. Ye batata hai kya baki hai (applicationId, schemas, secrets).

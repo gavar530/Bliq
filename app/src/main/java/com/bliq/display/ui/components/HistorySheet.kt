@@ -12,14 +12,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -42,11 +44,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.bliq.display.data.db.HistoryEntity
+import com.bliq.display.model.BackgroundStyleType
+import com.bliq.display.model.GradientPreset
 import com.bliq.display.model.TextAnimationType
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -61,12 +68,14 @@ fun HistoryBottomSheet(
     onTogglePin: (HistoryEntity) -> Unit,
     onDelete: (HistoryEntity) -> Unit,
     onClearUnpinned: () -> Unit,
-    onExport: () -> Unit,
+    onExport: (passphrase: String?) -> Unit,
     onImport: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var pinnedOnly by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var exportPassphrase by remember { mutableStateOf("") }
 
     val filtered = remember(items, query, pinnedOnly) {
         items.filter { item ->
@@ -93,11 +102,29 @@ fun HistoryBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "History (${items.size})",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
+                Column {
+                    Text(
+                        text = "History (${items.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Security,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Private vault • encrypted on this device",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
                 if (items.any { !it.isPinned }) {
                     TextButton(onClick = { showClearConfirm = true }) {
                         Text("Clear Unpinned")
@@ -105,14 +132,20 @@ fun HistoryBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onExport) { Text("Backup (Export)") }
-                OutlinedButton(onClick = onImport) { Text("Restore (Import)") }
+                OutlinedButton(onClick = { showExportDialog = true }) {
+                    Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Backup")
+                }
+                OutlinedButton(onClick = onImport) {
+                    Text("Restore")
+                }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             OutlinedTextField(
                 value = query,
@@ -149,7 +182,7 @@ fun HistoryBottomSheet(
                 ) {
                     Text(
                         text = if (items.isEmpty()) {
-                            "No history yet. Anything you type or display is saved automatically!"
+                            "No history yet. Anything you type or display is auto-saved privately on this device!"
                         } else {
                             "No matching history found."
                         },
@@ -163,6 +196,18 @@ fun HistoryBottomSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     items(filtered, key = { it.id }) { entry ->
+                        val bgStyle = BackgroundStyleType.fromNameSafe(entry.backgroundStyle)
+                        val grad = GradientPreset.fromNameSafe(entry.gradientPreset)
+                        val thumbBg = if (bgStyle == BackgroundStyleType.GRADIENT) {
+                            Modifier.background(
+                                Brush.linearGradient(
+                                    listOf(Color(grad.startArgb.toInt()), Color(grad.endArgb.toInt()))
+                                )
+                            )
+                        } else {
+                            Modifier.background(Color(entry.backgroundColorArgb.toInt()))
+                        }
+
                         Card(
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceVariant
@@ -178,23 +223,30 @@ fun HistoryBottomSheet(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(12.dp),
+                                    .padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                // Color preview swatch
+                                // Miniature signboard thumbnail
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(entry.backgroundColorArgb.toInt()))
-                                        .border(2.dp, Color(entry.textColorArgb.toInt()), CircleShape),
+                                        .size(width = 58.dp, height = 40.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .then(thumbBg)
+                                        .border(
+                                            width = if (entry.neonBorder) 2.dp else 1.dp,
+                                            color = Color(entry.textColorArgb.toInt()),
+                                            shape = RoundedCornerShape(8.dp)
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = entry.text.trim().take(1).uppercase().ifEmpty { "B" },
+                                        text = entry.text.trim().take(6).ifEmpty { "B" },
                                         color = Color(entry.textColorArgb.toInt()),
-                                        fontWeight = FontWeight.Black
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Clip
                                     )
                                 }
 
@@ -238,6 +290,46 @@ fun HistoryBottomSheet(
                 }
             }
         }
+    }
+
+    if (showExportDialog) {
+        AlertDialog(
+            onDismissRequest = { showExportDialog = false },
+            title = { Text("Export History Backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Enter an optional passphrase to lock your backup with AES-256-GCM encryption, or leave empty for standard JSON.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = exportPassphrase,
+                        onValueChange = { exportPassphrase = it.take(64) },
+                        label = { Text("Passphrase (Optional)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val pass = exportPassphrase.takeIf { it.isNotBlank() }
+                        exportPassphrase = ""
+                        showExportDialog = false
+                        onExport(pass)
+                    }
+                ) {
+                    Text(if (exportPassphrase.isBlank()) "Export Plain JSON" else "Export Encrypted")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExportDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showClearConfirm) {

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. See data_extraction_rules.xml for why these are excluded. -->
 <full-backup-content>
-    <!-- Preserve user history database and preferences across reinstalls/updates -->
-    <include domain="database" path="bliq_database" />
-    <include domain="file" path="datastore/bliq_preferences.preferences_pb" />
+    <exclude domain="database" path="bliq_database" />
+    <exclude domain="file" path="datastore/bliq_preferences.preferences_pb" />
 </full-backup-content>

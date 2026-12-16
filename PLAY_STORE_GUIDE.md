@@ -9,7 +9,7 @@
 - **NEVER** commit `.jks`, `.keystore`, or `keystore.properties`. They are already in `.gitignore`.
 - Before pushing run `git status` and make sure no key file is listed.
 - Put `PRIVACY_POLICY.md` in your public repo and use its **raw** GitHub URL in Play Console → **App content → Privacy policy**.
-- For automatic signed releases add the 4 repository secrets listed at the top of `.github/workflows/release.yml`, then push a tag such as `v1.1.0`.
+- For automatic signed releases add the 4 repository secrets listed at the top of `.github/workflows/release.yml`, then push a tag such as `v3.0.0`.
 
 ## 2. Generate Your Upload Key (one time)
 ```bash

@@ -27,7 +27,10 @@ class MainActivity : ComponentActivity() {
             BliqTheme {
                 val config by viewModel.config.collectAsStateWithLifecycle()
                 val history by viewModel.history.collectAsStateWithLifecycle()
+                val aiSuggestions by viewModel.aiSuggestions.collectAsStateWithLifecycle()
+                val pendingEncryptedImport by viewModel.pendingEncryptedImport.collectAsStateWithLifecycle()
                 val isFullScreen by viewModel.isFullScreen.collectAsStateWithLifecycle()
+                val onboardingSeen by viewModel.onboardingSeen.collectAsStateWithLifecycle()
 
                 if (isFullScreen) {
                     FullScreenDisplay(
@@ -54,9 +57,14 @@ class MainActivity : ComponentActivity() {
                     EditorScreen(
                         config = config,
                         history = history,
+                        aiSuggestions = aiSuggestions,
+                        pendingEncryptedImport = pendingEncryptedImport,
+                        onboardingSeen = onboardingSeen,
+                        onOnboardingDone = viewModel::markOnboardingSeen,
                         messages = viewModel.messages,
                         onTextChange = viewModel::updateText,
                         onUpdateConfig = viewModel::updateConfig,
+                        onApplyAiSuggestion = viewModel::applyAiSuggestion,
                         onSaveHistory = viewModel::saveCurrentToHistory,
                         onLaunchFullScreen = viewModel::launchFullScreen,
                         onApplyHistory = viewModel::applyHistoryItem,
@@ -64,8 +72,12 @@ class MainActivity : ComponentActivity() {
                         onDeleteHistory = viewModel::deleteHistoryItem,
                         onUndoDeleteHistory = viewModel::undoDeleteHistory,
                         onClearUnpinnedHistory = viewModel::clearUnpinnedHistory,
-                        onExportHistory = { uri -> viewModel.exportHistory(contentResolver, uri) },
-                        onImportHistory = { uri -> viewModel.importHistory(contentResolver, uri) }
+                        onExportHistory = { uri, passphrase ->
+                            viewModel.exportHistory(contentResolver, uri, passphrase)
+                        },
+                        onImportHistory = { uri -> viewModel.importHistory(contentResolver, uri) },
+                        onUnlockEncryptedImport = viewModel::unlockAndImportEncrypted,
+                        onDismissEncryptedImport = viewModel::dismissPendingEncryptedImport
                     )
                 }
             }
@@ -73,7 +85,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        // Save everything the moment the app leaves the screen (home button, call, app switch...).
         viewModel.flushPendingWork()
         super.onStop()
     }

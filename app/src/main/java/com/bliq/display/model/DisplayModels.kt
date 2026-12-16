@@ -3,23 +3,26 @@ package com.bliq.display.model
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
 
-enum class TextAnimationType(val label: String) {
-    NONE("Static"),
-    MARQUEE_LEFT("Scroll Left"),
-    MARQUEE_RIGHT("Scroll Right"),
-    BOUNCE("Bounce"),
-    PULSE("Pulse"),
-    BLINK("Blink"),
-    WAVE("Wave"),
-    TYPEWRITER("Typewriter"),
-    RAINBOW("Rainbow"),
-    SCROLL_UP("Scroll Up"),
-    SCROLL_DOWN("Scroll Down"),
-    SHAKE("Shake"),
-    ZOOM("Zoom In"),
-    FADE("Fade"),
-    DISCO("Disco BG");
+enum class TextAnimationType(val label: String, val useCaseHint: String) {
+    NONE("Static", "Zero battery drain • Best for numbers & signs"),
+    MARQUEE_LEFT("Scroll Left", "Classic LED banner for long messages"),
+    MARQUEE_RIGHT("Scroll Right", "Reverse ticker scroll"),
+    BOUNCE("Bounce", "Playful hop for parties & greetings"),
+    PULSE("Pulse", "Smooth heartbeat glow to grab attention"),
+    BLINK("Blink", "High-alert flashing text"),
+    WAVE("Wave", "Concert & crowd wave effect"),
+    TYPEWRITER("Typewriter", "Dramatic letter-by-letter reveal"),
+    RAINBOW("Rainbow", "Cycling RGB neon colors"),
+    SCROLL_UP("Scroll Up", "Movie credits & announcements"),
+    SCROLL_DOWN("Scroll Down", "Top-down waterfall reveal"),
+    SHAKE("Shake", "Urgent attention-grabbing vibration"),
+    ZOOM("Zoom In", "Big reveal entrance"),
+    FADE("Fade", "Calm, ambient breathing text"),
+    DISCO("Disco BG", "Party strobe background");
 
     companion object {
         fun fromNameSafe(name: String?): TextAnimationType =
@@ -27,10 +30,10 @@ enum class TextAnimationType(val label: String) {
     }
 }
 
-enum class BackgroundStyleType(val label: String) {
-    SOLID("Solid"),
-    GRADIENT("Gradient"),
-    STROBE("Flash");
+enum class BackgroundStyleType(val label: String, val useCaseHint: String) {
+    SOLID("Solid", "Clean & crisp; #000000 saves OLED battery"),
+    GRADIENT("Gradient", "Rich two-tone studio backdrop"),
+    STROBE("Flash", "High-visibility emergency / party strobe");
 
     companion object {
         fun fromNameSafe(name: String?): BackgroundStyleType =
@@ -40,18 +43,19 @@ enum class BackgroundStyleType(val label: String) {
 
 enum class DisplayFontStyle(
     val label: String,
+    val useCaseHint: String,
     val fontFamily: FontFamily,
     val defaultWeight: FontWeight,
     val defaultItalic: Boolean = false
 ) {
-    BOLD_SANS("Bold Sans", FontFamily.SansSerif, FontWeight.Black),
-    DIGITAL("Digital Mono", FontFamily.Monospace, FontWeight.ExtraBold),
-    CLASSIC_SERIF("Classic Serif", FontFamily.Serif, FontWeight.Bold),
-    LIGHT_CLEAN("Clean Thin", FontFamily.SansSerif, FontWeight.Medium),
-    ITALIC_PRO("Italic Pro", FontFamily.SansSerif, FontWeight.ExtraBold, true),
-    CURSIVE("Script", FontFamily.Cursive, FontWeight.Bold),
-    HEAVY_SERIF("Heavy Serif", FontFamily.Serif, FontWeight.Black),
-    SOFT_MONO("Soft Mono", FontFamily.Monospace, FontWeight.Medium);
+    BOLD_SANS("Bold Sans", "Max distance legibility", FontFamily.SansSerif, FontWeight.Black),
+    DIGITAL("Digital Mono", "Scoreboards, timers & numbers", FontFamily.Monospace, FontWeight.ExtraBold),
+    CLASSIC_SERIF("Classic Serif", "Formal events & quotes", FontFamily.Serif, FontWeight.Bold),
+    LIGHT_CLEAN("Clean Thin", "Minimal aesthetic display", FontFamily.SansSerif, FontWeight.Medium),
+    ITALIC_PRO("Italic Pro", "Dynamic sports & speed feel", FontFamily.SansSerif, FontWeight.ExtraBold, true),
+    CURSIVE("Script", "Birthdays, cafes & invitations", FontFamily.Cursive, FontWeight.Bold),
+    HEAVY_SERIF("Heavy Serif", "Headline poster style", FontFamily.Serif, FontWeight.Black),
+    SOFT_MONO("Soft Mono", "Clean code / terminal look", FontFamily.Monospace, FontWeight.Medium);
 
     companion object {
         fun fromNameSafe(name: String?): DisplayFontStyle =
@@ -96,6 +100,12 @@ enum class GradientPreset(
     }
 }
 
+enum class BatteryImpact(val label: String) {
+    ULTRA_LOW("Ultra-Low OLED"),
+    BALANCED("Balanced"),
+    HIGH("High Power")
+}
+
 data class DisplayConfig(
     val text: String = "HELLO 2026",
     val textColorArgb: Long = 0xFF00F5D4L,
@@ -115,7 +125,9 @@ data class DisplayConfig(
     val allCaps: Boolean = false,
     val keepScreenOn: Boolean = true,
     val orientationMode: ScreenOrientationMode = ScreenOrientationMode.AUTO,
-    val brightnessBoost: Float = -1f // -1f means use system default
+    val brightnessBoost: Float = -1f, // -1f means use system default
+    val touchLockInFullScreen: Boolean = false,
+    val oledBatterySaver: Boolean = false
 ) {
     fun sanitized(): DisplayConfig = copy(
         text = text.take(MAX_TEXT_LENGTH),
@@ -132,7 +144,44 @@ data class DisplayConfig(
         get() = Color(textColorArgb.toInt())
 
     val backgroundColor: Color
-        get() = Color(backgroundColorArgb.toInt())
+        get() = if (oledBatterySaver && backgroundStyle == BackgroundStyleType.SOLID) {
+            Color.Black
+        } else {
+            Color(backgroundColorArgb.toInt())
+        }
+
+    /** WCAG 2.1 contrast ratio between text and effective background (1.0 .. 21.0). */
+    fun contrastRatio(): Float {
+        val bgArgb = when {
+            oledBatterySaver && backgroundStyle == BackgroundStyleType.SOLID -> 0xFF000000L
+            backgroundStyle == BackgroundStyleType.GRADIENT -> gradientPreset.startArgb
+            else -> backgroundColorArgb
+        }
+        val l1 = relativeLuminance(textColorArgb)
+        val l2 = relativeLuminance(bgArgb)
+        val brighter = max(l1, l2)
+        val darker = min(l1, l2)
+        return ((brighter + 0.05) / (darker + 0.05)).toFloat()
+    }
+
+    fun readabilityBadge(): String {
+        val ratio = contrastRatio()
+        val formatted = String.format(java.util.Locale.US, "%.1f", ratio)
+        return when {
+            ratio >= 7.0f -> "Ultra Clear ($formatted:1)"
+            ratio >= 4.5f -> "Good ($formatted:1)"
+            else -> "Low Contrast ($formatted:1)"
+        }
+    }
+
+    fun batteryImpact(): BatteryImpact = when {
+        animation == TextAnimationType.NONE &&
+            backgroundStyle == BackgroundStyleType.SOLID &&
+            (oledBatterySaver || (backgroundColorArgb and 0xFFFFFFL) == 0L) -> BatteryImpact.ULTRA_LOW
+        animation == TextAnimationType.DISCO ||
+            backgroundStyle == BackgroundStyleType.STROBE -> BatteryImpact.HIGH
+        else -> BatteryImpact.BALANCED
+    }
 
     companion object {
         const val MAX_TEXT_LENGTH = 500
@@ -140,6 +189,14 @@ data class DisplayConfig(
         const val MAX_SPEED = 4.0f
         const val MIN_FONT_SP = 28f
         const val MAX_FONT_SP = 340f
+
+        private fun relativeLuminance(argb: Long): Double {
+            fun channel(shift: Int): Double {
+                val c = ((argb shr shift) and 0xFFL) / 255.0
+                return if (c <= 0.03928) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
+            }
+            return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        }
 
         val TEXT_COLOR_PRESETS: List<Long> = listOf(
             0xFF00F5D4L, // Neon Cyan
@@ -162,7 +219,7 @@ data class DisplayConfig(
 
         val BG_COLOR_PRESETS: List<Long> = listOf(
             0xFF0B0F1AL, // Obsidian
-            0xFF000000L, // Pure Black
+            0xFF000000L, // Pure Black (OLED Saver)
             0xFF141B2DL, // Deep Navy
             0xFF1B0B2EL, // Deep Purple
             0xFF051F14L, // Dark Forest
@@ -197,6 +254,7 @@ data class DisplayConfig(
 
 data class QuickPreset(
     val title: String,
+    val scenarioTag: String,
     val config: DisplayConfig
 )
 
@@ -204,6 +262,7 @@ object BuiltInPresets {
     val items: List<QuickPreset> = listOf(
         QuickPreset(
             title = "Neon Sign",
+            scenarioTag = "Shop / Cafe",
             config = DisplayConfig(
                 text = "OPEN NOW",
                 textColorArgb = 0xFF00F5D4L,
@@ -216,6 +275,7 @@ object BuiltInPresets {
         ),
         QuickPreset(
             title = "Big Number",
+            scenarioTag = "Phone / Token",
             config = DisplayConfig(
                 text = "98765 43210",
                 textColorArgb = 0xFFFFD60AL,
@@ -223,11 +283,13 @@ object BuiltInPresets {
                 fontStyle = DisplayFontStyle.DIGITAL,
                 animation = TextAnimationType.NONE,
                 neonGlow = false,
-                autoFitSize = true
+                autoFitSize = true,
+                oledBatterySaver = true
             )
         ),
         QuickPreset(
             title = "LED Banner",
+            scenarioTag = "Events / Stage",
             config = DisplayConfig(
                 text = "WELCOME TO THE SHOW!",
                 textColorArgb = 0xFFFF2A85L,
@@ -239,7 +301,35 @@ object BuiltInPresets {
             )
         ),
         QuickPreset(
+            title = "Taxi / Pickup",
+            scenarioTag = "Airport / Station",
+            config = DisplayConfig(
+                text = "AIRPORT PICKUP",
+                textColorArgb = 0xFF000000L,
+                backgroundColorArgb = 0xFFFFD60AL,
+                animation = TextAnimationType.NONE,
+                neonGlow = false,
+                allCaps = true,
+                orientationMode = ScreenOrientationMode.LANDSCAPE
+            )
+        ),
+        QuickPreset(
+            title = "Car HUD",
+            scenarioTag = "Windshield Mirror",
+            config = DisplayConfig(
+                text = "FOLLOW ME",
+                textColorArgb = 0xFF39FF14L,
+                backgroundColorArgb = 0xFF000000L,
+                fontStyle = DisplayFontStyle.BOLD_SANS,
+                animation = TextAnimationType.NONE,
+                mirrorHorizontal = true,
+                oledBatterySaver = true,
+                neonGlow = true
+            )
+        ),
+        QuickPreset(
             title = "Party Wave",
+            scenarioTag = "Concert / Crowd",
             config = DisplayConfig(
                 text = "LET'S GO!",
                 textColorArgb = 0xFF39FF14L,
@@ -252,18 +342,8 @@ object BuiltInPresets {
             )
         ),
         QuickPreset(
-            title = "Taxi / Pickup",
-            config = DisplayConfig(
-                text = "AIRPORT PICKUP",
-                textColorArgb = 0xFF000000L,
-                backgroundColorArgb = 0xFFFFD60AL,
-                animation = TextAnimationType.NONE,
-                neonGlow = false,
-                allCaps = true
-            )
-        ),
-        QuickPreset(
             title = "Birthday",
+            scenarioTag = "Celebration",
             config = DisplayConfig(
                 text = "HAPPY BIRTHDAY!",
                 textColorArgb = 0xFFFFFFFFL,
@@ -276,6 +356,7 @@ object BuiltInPresets {
         ),
         QuickPreset(
             title = "Scoreboard",
+            scenarioTag = "Sports / Match",
             config = DisplayConfig(
                 text = "3 : 2",
                 textColorArgb = 0xFF39FF14L,
@@ -287,7 +368,21 @@ object BuiltInPresets {
             )
         ),
         QuickPreset(
+            title = "Emergency",
+            scenarioTag = "SOS / Help",
+            config = DisplayConfig(
+                text = "NEED HELP",
+                textColorArgb = 0xFFFFFFFFL,
+                backgroundColorArgb = 0xFFD90429L,
+                animation = TextAnimationType.BLINK,
+                animationSpeed = 1.5f,
+                allCaps = true,
+                neonGlow = false
+            )
+        ),
+        QuickPreset(
             title = "Credits",
+            scenarioTag = "Outro / Notice",
             config = DisplayConfig(
                 text = "THANK YOU\nFOR WATCHING",
                 textColorArgb = 0xFFFFFFFFL,
@@ -296,16 +391,6 @@ object BuiltInPresets {
                 animation = TextAnimationType.SCROLL_UP,
                 animationSpeed = 0.6f,
                 neonGlow = false
-            )
-        ),
-        QuickPreset(
-            title = "Disco",
-            config = DisplayConfig(
-                text = "PARTY TIME",
-                textColorArgb = 0xFFFFFFFFL,
-                animation = TextAnimationType.DISCO,
-                animationSpeed = 1.5f,
-                neonGlow = true
             )
         )
     )

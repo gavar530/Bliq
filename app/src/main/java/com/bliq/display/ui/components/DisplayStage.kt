@@ -15,6 +15,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
@@ -45,7 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bliq.display.model.BackgroundStyleType
 import com.bliq.display.model.DisplayConfig
+import com.bliq.display.model.LiveTokens
 import com.bliq.display.model.TextAnimationType
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
@@ -56,11 +60,9 @@ private const val MAX_TEXT_STRIP_WIDTH_PX = 60_000
 private const val MIN_AUTO_SP = 12f
 private const val MAX_AUTO_SP = 320f
 
-/** Position inside a repeating cycle, 0f..1f. [t] is speed-adjusted time in seconds. */
 private fun cyclePhase(t: Double, periodSec: Double): Float =
     ((t / periodSec) % 1.0).toFloat()
 
-/** Ping-pong value 0f..1f..0f. A full there-and-back trip takes 2 * [halfPeriodSec]. */
 private fun trianglePhase(t: Double, halfPeriodSec: Double): Float {
     val x = (t / halfPeriodSec) % 2.0
     return (if (x < 1.0) x else 2.0 - x).toFloat()
@@ -68,11 +70,6 @@ private fun trianglePhase(t: Double, halfPeriodSec: Double): Float {
 
 private fun sinF(x: Double): Float = sin(x).toFloat()
 
-/**
- * Finds the largest font size (sp) at which [text] fits inside the given pixel box
- * WITHOUT breaking a word in the middle. Uses real text measurement, so it is correct for any
- * font, language (Hindi, emoji, ...), letter spacing and screen size. Never throws.
- */
 private fun fitFontSizeSp(
     measurer: TextMeasurer,
     text: String,
@@ -149,23 +146,35 @@ private fun StageText(
 
 /**
  * Core display canvas used by both the live preview and the full-screen stage.
- *
- * - One shared frame clock (pauses properly, only runs when something is animating).
- * - Text is auto-fitted by real measurement, independent of the system font-size setting.
- * - Scrolling text is drawn directly on a Canvas, so even very long text can never crash layout.
+ * - Battery-aware: frame clock only runs when an animation or strobe is active.
+ * - Supports OLED True-Black Saver mode.
+ * - Independent of system font-scale so displays stay consistent on every device.
  */
 @Composable
 fun DisplayStage(
     config: DisplayConfig,
     isPaused: Boolean = false,
     isPreview: Boolean = false,
+    showPreviewBadge: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val safeConfig = remember(config) { config.sanitized() }
-    val displayText = safeConfig.effectiveText.ifBlank { "TYPE HERE" }
+    // Live placeholders like {time} / {date} are refreshed every second (only when present).
+    val rawText = safeConfig.effectiveText
+    val hasLiveTokens = remember(rawText) { LiveTokens.hasTokens(rawText) }
+    val nowMillis by produceState(System.currentTimeMillis(), hasLiveTokens) {
+        if (hasLiveTokens) {
+            while (true) {
+                value = System.currentTimeMillis()
+                delay(1_000L)
+            }
+        }
+    }
+    val expandedText = if (hasLiveTokens) LiveTokens.expand(rawText, nowMillis) else rawText
+    val displayText = (if (safeConfig.allCaps) expandedText.uppercase() else expandedText)
+        .ifBlank { "TYPE HERE" }
     val animation = safeConfig.animation
 
-    // ---- Shared animation clock (speed-adjusted seconds) ----
     var timeScaled by remember { mutableDoubleStateOf(0.0) }
     val speedState = rememberUpdatedState(safeConfig.animationSpeed)
     val needsClock = animation != TextAnimationType.NONE ||
@@ -183,7 +192,6 @@ fun DisplayStage(
     }
     val clock: () -> Double = { timeScaled }
 
-    // ---- Background ----
     val bgModifier = when {
         animation == TextAnimationType.DISCO -> Modifier.drawBehind {
             drawRect(Color.hsv(cyclePhase(clock(), 4.0) * 360f, 0.85f, 0.45f))
@@ -207,13 +215,19 @@ fun DisplayStage(
         }
     }
 
-    val stageShape = if (isPreview) RoundedCornerShape(20.dp) else RoundedCornerShape(0.dp)
+    val stageShape = if (isPreview) RoundedCornerShape(22.dp) else RoundedCornerShape(0.dp)
     val borderModifier = if (safeConfig.neonBorder) {
         Modifier.border(
             width = if (isPreview) 3.dp else 6.dp,
             brush = Brush.linearGradient(
-                listOf(safeConfig.textColor, Color(0xFF7B61FF), safeConfig.textColor)
+                listOf(safeConfig.textColor, Color(0xFF8B5CF6), safeConfig.textColor)
             ),
+            shape = stageShape
+        )
+    } else if (isPreview) {
+        Modifier.border(
+            width = 1.dp,
+            color = Color.White.copy(alpha = 0.12f),
             shape = stageShape
         )
     } else {
@@ -229,7 +243,6 @@ fun DisplayStage(
         contentAlignment = Alignment.Center
     ) {
         val systemDensity = LocalDensity.current
-        // Ignore the system font-scale: a display board must look the same for everyone.
         val stageDensity = remember(systemDensity.density) { Density(systemDensity.density, 1f) }
         val boxWidthPx = with(systemDensity) { maxWidth.toPx() }.coerceAtLeast(1f)
         val boxHeightPx = with(systemDensity) { maxHeight.toPx() }.coerceAtLeast(1f)
@@ -451,7 +464,6 @@ fun DisplayStage(
                         text = displayText,
                         style = textStyle,
                         modifier = Modifier.graphicsLayer {
-                            // Grow from small to full size, hold briefly, then repeat.
                             val c = min(1f, cyclePhase(clock(), 2.4) * 1.25f)
                             val eased = 1f - (1f - c) * (1f - c)
                             val s = 0.15f + 0.85f * eased
@@ -482,7 +494,6 @@ fun DisplayStage(
                             color = Color.Transparent,
                             shadow = Shadow(Color.Transparent, Offset.Zero, 0f)
                         )
-                        // Untyped letters stay in the layout (invisible) so the text never jumps around.
                         val typed = buildAnnotatedString {
                             append(displayText.substring(0, visible))
                             withStyle(hiddenStyle) { append(displayText.substring(visible)) }
@@ -525,7 +536,6 @@ fun DisplayStage(
                 }
             }
 
-            // Optional LED dot-matrix overlay for an authentic billboard look.
             if (safeConfig.ledMatrixOverlay) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val step = if (isPreview) 10f else 18f
@@ -541,6 +551,25 @@ fun DisplayStage(
                         drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke)
                         y += step
                     }
+                }
+            }
+
+            if (isPreview && showPreviewBadge) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "TAP FOR FULL SCREEN",
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp
+                    )
                 }
             }
         }

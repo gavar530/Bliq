@@ -1,5 +1,28 @@
 # Changelog
 
+## 3.0.0
+**Data-safety fixes**
+- Encrypted history could become unreadable after a restore or phone transfer, because the Keystore key does not move to another device. History and settings are now excluded from Android cloud backup / device transfer (use Backup and Restore instead), and rows that cannot be decrypted are skipped instead of showing blank entries.
+- Fullscreen "Touch Lock" button no longer silently changes your saved setting; it locks only for the current session.
+- Pressing Back while Touch-Locked no longer closes the app (it shows a hint instead).
+- Assistant now matches whole words ("birthday card" no longer triggers the car HUD) and understands Hindi keywords.
+- Fixed Gradle plugin entry `kotlin-android` in `libs.versions.toml`.
+
+**New**
+- Live demo everywhere: animation cards, preset cards and every effect now play a real animation (effects show WITHOUT / WITH side by side).
+- Guide tab: every feature with live demo, who it is for, how to use it, and TRY IT.
+- First-run tour (also available from the (i) button).
+- Live clock tokens `{time}`, `{time12}`, `{date}`, `{day}`.
+- Quick-text chips (English + Hindi).
+- Scrollable tab bar (Style, Motion, Effects, Smart, Guide).
+- Docs: FEATURES, ARCHITECTURE, TESTING_CHECKLIST, CONTRIBUTING, SECURITY, issue and PR templates, Dependabot, EditorConfig, release-readiness script.
+
+**Changed**
+- "AI" wording replaced by "Smart Designer (offline, rule-based)" so store listing claims stay accurate.
+- Version 3.0.0 (versionCode 4).
+
+**From 2.0 (kept)**: Smart assistant, readability and battery badges, OLED saver, Touch-Lock, encrypted backups, Keystore encryption, themed visuals.
+
 ## 1.1.0
 **Fixes**
 - Fixed 3 build-breaking string errors in `DisplayStage.kt` (the project did not compile before).

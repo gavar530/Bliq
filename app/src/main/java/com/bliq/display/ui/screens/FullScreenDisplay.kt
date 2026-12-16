@@ -9,6 +9,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ScreenRotation
@@ -44,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -68,16 +73,33 @@ fun FullScreenDisplay(
     var showOverlay by remember { mutableStateOf(false) }
     var showHint by remember { mutableStateOf(true) }
     var isPaused by remember { mutableStateOf(false) }
+    var isTouchLocked by remember(config.touchLockInFullScreen) {
+        mutableStateOf(config.touchLockInFullScreen)
+    }
+    var transientBanner by remember { mutableStateOf<String?>(null) }
     var brightness by remember {
         val current = activity?.window?.attributes?.screenBrightness ?: -1f
         mutableFloatStateOf(if (current in 0.1f..1.0f) current else 1.0f)
     }
 
-    BackHandler(onBack = onExit)
+    BackHandler {
+        if (isTouchLocked) {
+            transientBanner = "Touch Locked • Long-press anywhere to unlock"
+        } else {
+            onExit()
+        }
+    }
 
     LaunchedEffect(Unit) {
-        delay(2_800L)
+        delay(3_200L)
         showHint = false
+    }
+
+    LaunchedEffect(transientBanner) {
+        if (transientBanner != null) {
+            delay(1_600L)
+            transientBanner = null
+        }
     }
 
     // Screen orientation (restored on exit).
@@ -138,12 +160,46 @@ fun FullScreenDisplay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                showHint = false
-                showOverlay = !showOverlay
+            .pointerInput(isTouchLocked) {
+                detectTapGestures(
+                    onTap = {
+                        showHint = false
+                        if (isTouchLocked) {
+                            transientBanner = "Touch Locked • Long-press anywhere to unlock"
+                        } else {
+                            showOverlay = !showOverlay
+                        }
+                    },
+                    onDoubleTap = {
+                        if (!isTouchLocked) {
+                            isPaused = !isPaused
+                            transientBanner = if (isPaused) "Paused" else "Resumed"
+                        } else {
+                            transientBanner = "Touch Locked • Long-press anywhere to unlock"
+                        }
+                    },
+                    onLongPress = {
+                        if (isTouchLocked) {
+                            isTouchLocked = false
+                            showOverlay = true
+                            transientBanner = "Touch Unlocked"
+                        }
+                    }
+                )
+            }
+            .pointerInput(isTouchLocked) {
+                if (isTouchLocked) return@pointerInput
+                detectVerticalDragGestures { _, dragAmount ->
+                    val delta = -dragAmount / 900f
+                    val next = (brightness + delta).coerceIn(0.1f, 1.0f)
+                    brightness = next
+                    activity?.window?.let { win ->
+                        val lp = win.attributes
+                        lp.screenBrightness = brightness
+                        win.attributes = lp
+                    }
+                    transientBanner = "Brightness: ${(brightness * 100).toInt()}%"
+                }
             }
     ) {
         DisplayStage(
@@ -163,18 +219,42 @@ fun FullScreenDisplay(
                 .padding(16.dp)
         ) {
             Text(
-                text = "Tap for controls  •  Back to exit",
+                text = if (isTouchLocked) {
+                    "Touch Locked • Long-press to unlock"
+                } else {
+                    "Tap: Controls • Double-Tap: Pause • Swipe ⇅: Brightness"
+                },
                 color = Color.White,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.65f))
+                    .background(Color.Black.copy(alpha = 0.68f))
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             )
         }
 
         AnimatedVisibility(
-            visible = showOverlay,
+            visible = transientBanner != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .safeDrawingPadding()
+                .padding(top = 56.dp)
+        ) {
+            Text(
+                text = transientBanner.orEmpty(),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.78f))
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showOverlay && !isTouchLocked,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -185,9 +265,8 @@ fun FullScreenDisplay(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.Black.copy(alpha = 0.78f))
-                    // Consume taps on the panel so they do not hide it.
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color.Black.copy(alpha = 0.82f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -213,6 +292,17 @@ fun FullScreenDisplay(
                             imageVector = Icons.Default.Flip,
                             contentDescription = "Mirror Text",
                             tint = if (config.mirrorHorizontal) MaterialTheme.colorScheme.primary else Color.White
+                        )
+                    }
+                    IconButton(onClick = {
+                        isTouchLocked = true
+                        showOverlay = false
+                        transientBanner = "Touch Locked • Long-press to unlock"
+                    }) {
+                        Icon(
+                            imageVector = if (isTouchLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                            contentDescription = "Touch Lock",
+                            tint = MaterialTheme.colorScheme.tertiary
                         )
                     }
                     IconButton(onClick = onCycleOrientation) {

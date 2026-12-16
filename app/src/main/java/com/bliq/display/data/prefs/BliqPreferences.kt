@@ -17,6 +17,7 @@ import com.bliq.display.model.DisplayFontStyle
 import com.bliq.display.model.GradientPreset
 import com.bliq.display.model.ScreenOrientationMode
 import com.bliq.display.model.TextAnimationType
+import com.bliq.display.security.BliqCryptoManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -49,6 +50,23 @@ class BliqPreferences(private val context: Context) {
         val ALL_CAPS = booleanPreferencesKey("all_caps")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val ORIENTATION = stringPreferencesKey("orientation_mode")
+        val TOUCH_LOCK = booleanPreferencesKey("touch_lock_fullscreen")
+        val OLED_SAVER = booleanPreferencesKey("oled_battery_saver")
+        val ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
+    }
+
+    val onboardingSeen: Flow<Boolean> = context.bliqDataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { prefs -> prefs[Keys.ONBOARDING_SEEN] ?: false }
+
+    suspend fun markOnboardingSeen() {
+        context.bliqDataStore.edit { prefs -> prefs[Keys.ONBOARDING_SEEN] = true }
     }
 
     val savedConfig: Flow<DisplayConfig> = context.bliqDataStore.data
@@ -61,8 +79,14 @@ class BliqPreferences(private val context: Context) {
         }
         .map { prefs ->
             val defaults = DisplayConfig()
+            val storedText = prefs[Keys.TEXT]
+            val decryptedText = if (storedText != null) {
+                BliqCryptoManager.decryptLocal(storedText)
+            } else {
+                defaults.text
+            }
             DisplayConfig(
-                text = prefs[Keys.TEXT] ?: defaults.text,
+                text = decryptedText,
                 textColorArgb = prefs[Keys.TEXT_COLOR] ?: defaults.textColorArgb,
                 backgroundColorArgb = prefs[Keys.BG_COLOR] ?: defaults.backgroundColorArgb,
                 backgroundStyle = BackgroundStyleType.fromNameSafe(prefs[Keys.BG_STYLE]),
@@ -79,14 +103,17 @@ class BliqPreferences(private val context: Context) {
                 mirrorHorizontal = prefs[Keys.MIRROR] ?: defaults.mirrorHorizontal,
                 allCaps = prefs[Keys.ALL_CAPS] ?: defaults.allCaps,
                 keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: defaults.keepScreenOn,
-                orientationMode = ScreenOrientationMode.fromNameSafe(prefs[Keys.ORIENTATION])
+                orientationMode = ScreenOrientationMode.fromNameSafe(prefs[Keys.ORIENTATION]),
+                touchLockInFullScreen = prefs[Keys.TOUCH_LOCK] ?: defaults.touchLockInFullScreen,
+                oledBatterySaver = prefs[Keys.OLED_SAVER] ?: defaults.oledBatterySaver
             ).sanitized()
         }
 
     suspend fun saveConfig(config: DisplayConfig) {
         val safe = config.sanitized()
+        val encryptedText = BliqCryptoManager.encryptLocal(safe.text)
         context.bliqDataStore.edit { prefs ->
-            prefs[Keys.TEXT] = safe.text
+            prefs[Keys.TEXT] = encryptedText
             prefs[Keys.TEXT_COLOR] = safe.textColorArgb
             prefs[Keys.BG_COLOR] = safe.backgroundColorArgb
             prefs[Keys.BG_STYLE] = safe.backgroundStyle.name
@@ -104,6 +131,8 @@ class BliqPreferences(private val context: Context) {
             prefs[Keys.ALL_CAPS] = safe.allCaps
             prefs[Keys.KEEP_SCREEN_ON] = safe.keepScreenOn
             prefs[Keys.ORIENTATION] = safe.orientationMode.name
+            prefs[Keys.TOUCH_LOCK] = safe.touchLockInFullScreen
+            prefs[Keys.OLED_SAVER] = safe.oledBatterySaver
         }
     }
 }

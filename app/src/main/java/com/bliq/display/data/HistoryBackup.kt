@@ -7,22 +7,48 @@ import com.bliq.display.model.DisplayFontStyle
 import com.bliq.display.model.GradientPreset
 import com.bliq.display.model.ScreenOrientationMode
 import com.bliq.display.model.TextAnimationType
+import com.bliq.display.security.BliqCryptoManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
 /**
- * Offline backup / restore of the history as a plain JSON file chosen by the user through the
- * system file picker (no storage permission needed). Importing is safe to repeat: entries that
- * already exist are skipped, and every value is validated before it reaches the database.
+ * Offline backup / restore of history via the system file picker (no storage permission needed).
+ * Supports both plain JSON (backward-compatible with v1.1) and AES-256-GCM passphrase-encrypted
+ * backups for maximum privacy.
  */
 object HistoryBackup {
     private const val FORMAT = "bliq-history"
+    private const val ENCRYPTED_FORMAT = "bliq-history-encrypted"
     private const val VERSION = 1
+    private const val ENCRYPTED_VERSION = 2
 
     const val MAX_ITEMS = 5_000
     private const val MAX_BYTES = 5 * 1024 * 1024
+
+    fun isEncryptedBackup(rawJson: String): Boolean = runCatching {
+        JSONObject(rawJson).optString("format") == ENCRYPTED_FORMAT
+    }.getOrDefault(false)
+
+    fun toEncryptedJson(items: List<HistoryEntity>, passphrase: String): String {
+        val plain = toJson(items)
+        val cipherPayload = BliqCryptoManager.encryptWithPassphrase(plain, passphrase)
+        val root = JSONObject()
+        root.put("format", ENCRYPTED_FORMAT)
+        root.put("version", ENCRYPTED_VERSION)
+        root.put("cipher", "AES-256-GCM-PBKDF2")
+        root.put("payload", cipherPayload)
+        return root.toString(2)
+    }
+
+    fun fromEncryptedJson(rawJson: String, passphrase: String): List<HistoryEntity> {
+        val root = JSONObject(rawJson)
+        require(root.optString("format") == ENCRYPTED_FORMAT) { "Not an encrypted Bliq backup" }
+        val payload = root.getString("payload")
+        val decrypted = BliqCryptoManager.decryptWithPassphrase(payload, passphrase)
+        return fromJson(decrypted)
+    }
 
     fun toJson(items: List<HistoryEntity>): String {
         val array = JSONArray()

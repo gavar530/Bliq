@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.bliq.display.ai.AiSuggestion
+import com.bliq.display.ai.OfflineBliqAssistant
 import com.bliq.display.data.BliqRepository
 import com.bliq.display.data.HistoryBackup
 import com.bliq.display.data.db.HistoryEntity
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -32,6 +35,23 @@ class BliqViewModel(
 
     private val _isFullScreen = MutableStateFlow(false)
     val isFullScreen: StateFlow<Boolean> = _isFullScreen.asStateFlow()
+
+    /** Holds raw encrypted backup JSON waiting for the user's passphrase to unlock. */
+    private val _pendingEncryptedImport = MutableStateFlow<String?>(null)
+    val pendingEncryptedImport: StateFlow<String?> = _pendingEncryptedImport.asStateFlow()
+
+    /** Real-time offline AI audit suggestions based on current DisplayConfig. */
+    val aiSuggestions: StateFlow<List<AiSuggestion>> = _config
+        .map { OfflineBliqAssistant.analyzeConfig(it) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
+    /** null = still loading, false = show the first-run tour, true = already seen. */
+    private val _onboardingSeen = MutableStateFlow<Boolean?>(null)
+    val onboardingSeen: StateFlow<Boolean?> = _onboardingSeen.asStateFlow()
 
     /** One-shot messages for the UI (snackbars), e.g. backup results. */
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -47,7 +67,6 @@ class BliqViewModel(
     private var saveConfigJob: Job? = null
     private var autoHistoryJob: Job? = null
 
-    // Set as soon as the user changes anything, so late-loading saved settings never overwrite it.
     @Volatile
     private var userHasEdited = false
 
@@ -57,6 +76,18 @@ class BliqViewModel(
                 .onSuccess { saved ->
                     if (!userHasEdited) _config.value = saved.sanitized()
                 }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            // If reading fails, treat as "seen" so the tour never blocks the app.
+            _onboardingSeen.value = runCatching { repository.onboardingSeenFlow.first() }
+                .getOrDefault(true)
+        }
+    }
+
+    fun markOnboardingSeen() {
+        _onboardingSeen.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.markOnboardingSeen() }
         }
     }
 
@@ -71,7 +102,7 @@ class BliqViewModel(
         val safeText = newText.take(DisplayConfig.MAX_TEXT_LENGTH)
         updateConfig { it.copy(text = safeText) }
 
-        // Auto-save typed text to history after the user pauses typing for 2.5 seconds
+        // Auto-save typed text to encrypted history after the user pauses typing for 2.5 seconds
         autoHistoryJob?.cancel()
         if (safeText.isNotBlank()) {
             autoHistoryJob = viewModelScope.launch(Dispatchers.IO) {
@@ -81,10 +112,11 @@ class BliqViewModel(
         }
     }
 
-    /**
-     * Called when the app leaves the foreground: writes the latest settings and text to disk right
-     * away, so nothing typed in the last moments can be lost (even if the system closes the app).
-     */
+    fun applyAiSuggestion(suggestion: AiSuggestion) {
+        updateConfig(suggestion.transform)
+        _messages.tryEmit("Applied: ${suggestion.title}")
+    }
+
     fun flushPendingWork() {
         saveConfigJob?.cancel()
         autoHistoryJob?.cancel()
@@ -117,8 +149,11 @@ class BliqViewModel(
 
     fun applyHistoryItem(item: HistoryEntity) {
         userHasEdited = true
-        // Screen options (keep awake) are device preferences, not part of a saved design.
-        val restored = item.toDisplayConfig().copy(keepScreenOn = _config.value.keepScreenOn)
+        val restored = item.toDisplayConfig().copy(
+            keepScreenOn = _config.value.keepScreenOn,
+            touchLockInFullScreen = _config.value.touchLockInFullScreen,
+            oledBatterySaver = _config.value.oledBatterySaver
+        )
         _config.value = restored
         schedulePersist(restored)
     }
@@ -147,35 +182,67 @@ class BliqViewModel(
         }
     }
 
-    fun exportHistory(resolver: ContentResolver, uri: Uri) {
+    fun exportHistory(resolver: ContentResolver, uri: Uri, passphrase: String? = null) {
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching {
-                val json = repository.exportHistoryJson()
+                val json = repository.exportHistoryJson(passphrase)
                 val stream = resolver.openOutputStream(uri, "wt")
                     ?: error("Could not open the file")
                 stream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
             }
+            val label = if (!passphrase.isNullOrBlank()) "Encrypted backup exported" else "History exported"
             _messages.tryEmit(
-                if (result.isSuccess) "History exported" else "Export failed. Please try again."
+                if (result.isSuccess) label else "Export failed. Please try again."
             )
         }
     }
 
     fun importHistory(resolver: ContentResolver, uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
-            val result = runCatching {
+            val rawResult = runCatching {
                 val stream = resolver.openInputStream(uri) ?: error("Could not open the file")
-                val json = stream.use { HistoryBackup.readLimited(it) }
-                repository.importHistoryJson(json)
+                stream.use { HistoryBackup.readLimited(it) }
             }
+            val rawJson = rawResult.getOrNull()
+            if (rawJson == null) {
+                _messages.tryEmit("Import failed: could not read file")
+                return@launch
+            }
+            if (HistoryBackup.isEncryptedBackup(rawJson)) {
+                _pendingEncryptedImport.value = rawJson
+                return@launch
+            }
+            val result = runCatching { repository.importHistoryJson(rawJson, null) }
             val message = result.fold(
                 onSuccess = { added ->
                     if (added == 0) "Nothing new to import" else "Imported $added item(s)"
                 },
-                onFailure = { "Import failed: this is not a valid Bliq history file" }
+                onFailure = { "Import failed: not a valid Bliq history file" }
             )
             _messages.tryEmit(message)
         }
+    }
+
+    fun unlockAndImportEncrypted(passphrase: String) {
+        val raw = _pendingEncryptedImport.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching { repository.importHistoryJson(raw, passphrase) }
+            result.fold(
+                onSuccess = { added ->
+                    _pendingEncryptedImport.value = null
+                    _messages.tryEmit(
+                        if (added == 0) "Unlocked • Nothing new to import" else "Unlocked & imported $added item(s)"
+                    )
+                },
+                onFailure = {
+                    _messages.tryEmit("Wrong passphrase or corrupted encrypted backup")
+                }
+            )
+        }
+    }
+
+    fun dismissPendingEncryptedImport() {
+        _pendingEncryptedImport.value = null
     }
 
     private fun schedulePersist(config: DisplayConfig) {

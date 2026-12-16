@@ -56,4 +56,10 @@ class ModelsTest {
         assertEquals(GradientPreset.MIDNIGHT, GradientPreset.fromNameSafe(null))
         assertEquals(DisplayFontStyle.BOLD_SANS, DisplayFontStyle.fromNameSafe(""))
     }
+
+    @Test
+    fun everyAnimationAndFontHasAUseCaseHint() {
+        TextAnimationType.entries.forEach { assertTrue(it.name, it.useCaseHint.isNotBlank()) }
+        DisplayFontStyle.entries.forEach { assertTrue(it.name, it.useCaseHint.isNotBlank()) }
+    }
 }
