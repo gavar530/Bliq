@@ -756,10 +756,8 @@ private fun StyleTabContent(
             onCheckedChange = { enabled -> onUpdateConfig { it.copy(autoFitSize = enabled) } },
             demo = {
                 BeforeAfterDemo(
-                    before = autoFitDemo.copy(autoFitSize = false, manualFontSizeSp = 30f),
-                    after = autoFitDemo.copy(autoFitSize = true),
-                    beforeLabel = "MANUAL",
-                    afterLabel = "AUTO-FIT"
+                    withoutFeature = autoFitDemo.copy(autoFitSize = false, manualFontSizeSp = 30f),
+                    withFeature = autoFitDemo.copy(autoFitSize = true),
                 )
             }
         )
@@ -812,8 +810,7 @@ private fun MotionTabContent(
 
     GlassSectionCard(title = s.chooseMotionTitle) {
         AnimationDemoGrid(
-            selected = config.animation,
-            style = config,
+            current = config,
             onSelect = { anim -> onUpdateConfig { it.copy(animation = anim) } }
         )
     }
@@ -839,7 +836,7 @@ private fun EffectsTabContent(
                 else "Adds a luminous halo behind letters — pops in dark venues",
                 checked = config.neonGlow,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(neonGlow = v) } },
-                demo = { BeforeAfterDemo(before = base.copy(neonGlow = false), after = base.copy(neonGlow = true)) }
+                demo = { BeforeAfterDemo(withoutFeature = base.copy(neonGlow = false), withFeature = base.copy(neonGlow = true)) }
             )
 
             FeatureToggleTile(
@@ -848,7 +845,7 @@ private fun EffectsTabContent(
                 else "Turns your screen into an authentic stadium LED billboard",
                 checked = config.ledMatrixOverlay,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(ledMatrixOverlay = v) } },
-                demo = { BeforeAfterDemo(before = base.copy(ledMatrixOverlay = false), after = base.copy(ledMatrixOverlay = true)) }
+                demo = { BeforeAfterDemo(withoutFeature = base.copy(ledMatrixOverlay = false), withFeature = base.copy(ledMatrixOverlay = true)) }
             )
 
             FeatureToggleTile(
@@ -857,7 +854,7 @@ private fun EffectsTabContent(
                 else "Frames the full screen with a luminous dual-tone rim",
                 checked = config.neonBorder,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(neonBorder = v) } },
-                demo = { BeforeAfterDemo(before = base.copy(neonBorder = false), after = base.copy(neonBorder = true)) }
+                demo = { BeforeAfterDemo(withoutFeature = base.copy(neonBorder = false), withFeature = base.copy(neonBorder = true)) }
             )
 
             FeatureToggleTile(
@@ -868,7 +865,7 @@ private fun EffectsTabContent(
                 onCheckedChange = { v -> onUpdateConfig { it.copy(mirrorHorizontal = v) } },
                 demo = {
                     val hud = base.copy(text = "HUD")
-                    BeforeAfterDemo(before = hud.copy(mirrorHorizontal = false), after = hud.copy(mirrorHorizontal = true))
+                    BeforeAfterDemo(withoutFeature = hud.copy(mirrorHorizontal = false), withFeature = hud.copy(mirrorHorizontal = true))
                 }
             )
 
@@ -880,7 +877,7 @@ private fun EffectsTabContent(
                 onCheckedChange = { v -> onUpdateConfig { it.copy(allCaps = v) } },
                 demo = {
                     val sample = base.copy(text = "Hello")
-                    BeforeAfterDemo(before = sample.copy(allCaps = false), after = sample.copy(allCaps = true))
+                    BeforeAfterDemo(withoutFeature = sample.copy(allCaps = false), withFeature = sample.copy(allCaps = true))
                 }
             )
         }
@@ -896,7 +893,6 @@ private fun EffectsTabContent(
                 demo = {
                     IconDemoPanel(
                         icon = Icons.Default.Bolt,
-                        tint = Color(0xFFFFD60A),
                         caption = if (s.isHindi) "30s मैक्सिमम हार्डवेयर व HDR पीक ब्राइटनेस" else "30s Max Hardware & HDR Peak Brightness"
                     )
                 }
@@ -911,10 +907,8 @@ private fun EffectsTabContent(
                 demo = {
                     val tinted = base.copy(backgroundColorArgb = 0xFF1E293BL)
                     BeforeAfterDemo(
-                        before = tinted.copy(oledBatterySaver = false),
-                        after = tinted.copy(oledBatterySaver = true),
-                        beforeLabel = "NORMAL",
-                        afterLabel = "TRUE BLACK"
+                        withoutFeature = tinted.copy(oledBatterySaver = false),
+                        withFeature = tinted.copy(oledBatterySaver = true),
                     )
                 }
             )
@@ -928,7 +922,6 @@ private fun EffectsTabContent(
                 demo = {
                     IconDemoPanel(
                         icon = Icons.Default.Lock,
-                        tint = MaterialTheme.colorScheme.tertiary,
                         caption = if (s.isHindi) "अनलॉक करने के लिए कहीं भी दबाए रखें" else "Long-press anywhere to unlock"
                     )
                 }
@@ -943,7 +936,6 @@ private fun EffectsTabContent(
                 demo = {
                     IconDemoPanel(
                         icon = Icons.Default.Visibility,
-                        tint = MaterialTheme.colorScheme.primary,
                         caption = if (s.isHindi) "फुल स्क्रीन में स्क्रीन हमेशा चालू रहेगी" else "Screen stays lit while full-screen is open"
                     )
                 }
