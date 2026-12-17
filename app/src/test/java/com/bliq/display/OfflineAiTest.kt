@@ -5,6 +5,7 @@ import com.bliq.display.model.BackgroundStyleType
 import com.bliq.display.model.BatteryImpact
 import com.bliq.display.model.DisplayConfig
 import com.bliq.display.model.DisplayFontStyle
+import com.bliq.display.model.ScreenOrientationMode
 import com.bliq.display.model.TextAnimationType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -92,5 +93,24 @@ class OfflineAiTest {
         )
         assertTrue(OfflineBliqAssistant.analyzeConfig(good).none { it.id == "fix_contrast" })
         assertTrue(good.contrastRatio() > 20f)
+    }
+
+    @Test
+    fun generatesThreeDistinctVariationsAndExtractsModifiers() {
+        val variations = OfflineBliqAssistant.generateVariations("red fast shop sale peak", DisplayConfig())
+        assertEquals(3, variations.size)
+        val primary = variations.first().transform(DisplayConfig())
+        assertEquals(0xFFFF3B30L, primary.textColorArgb)
+        assertTrue(primary.animationSpeed >= 2.0f)
+        assertTrue(primary.peakBrightness30s)
+    }
+
+    @Test
+    fun smartOrientationPicksLandscapeForMarqueeAndPortraitForMultiLine() {
+        val marquee = DisplayConfig(text = "WELCOME", animation = TextAnimationType.MARQUEE_LEFT)
+        assertEquals(ScreenOrientationMode.LANDSCAPE, OfflineBliqAssistant.recommendFullScreenOrientation(marquee))
+
+        val multiline = DisplayConfig(text = "LINE 1\nLINE 2\nLINE 3\nLINE 4", animation = TextAnimationType.NONE)
+        assertEquals(ScreenOrientationMode.PORTRAIT, OfflineBliqAssistant.recommendFullScreenOrientation(multiline))
     }
 }

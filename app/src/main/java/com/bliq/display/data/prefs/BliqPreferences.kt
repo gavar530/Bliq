@@ -18,6 +18,8 @@ import com.bliq.display.model.GradientPreset
 import com.bliq.display.model.ScreenOrientationMode
 import com.bliq.display.model.TextAnimationType
 import com.bliq.display.security.BliqCryptoManager
+import com.bliq.display.ui.i18n.AppLanguage
+import com.bliq.display.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -25,7 +27,6 @@ import java.io.IOException
 
 private val Context.bliqDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "bliq_preferences",
-    // If the settings file is ever damaged, start from defaults instead of crashing.
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
 
@@ -52,62 +53,70 @@ class BliqPreferences(private val context: Context) {
         val ORIENTATION = stringPreferencesKey("orientation_mode")
         val TOUCH_LOCK = booleanPreferencesKey("touch_lock_fullscreen")
         val OLED_SAVER = booleanPreferencesKey("oled_battery_saver")
+        val PEAK_BRIGHTNESS = booleanPreferencesKey("peak_brightness_30s")
         val ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
+        val APP_THEME = stringPreferencesKey("app_theme_mode")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
     }
 
-    val onboardingSeen: Flow<Boolean> = context.bliqDataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { prefs -> prefs[Keys.ONBOARDING_SEEN] ?: false }
+    private fun safeData(): Flow<Preferences> = context.bliqDataStore.data.catch { exception ->
+        if (exception is IOException) emit(emptyPreferences()) else throw exception
+    }
+
+    val onboardingSeen: Flow<Boolean> = safeData().map { prefs -> prefs[Keys.ONBOARDING_SEEN] ?: false }
+
+    val themeMode: Flow<AppThemeMode> = safeData().map { prefs ->
+        AppThemeMode.fromNameSafe(prefs[Keys.APP_THEME])
+    }
+
+    val language: Flow<AppLanguage> = safeData().map { prefs ->
+        AppLanguage.fromNameSafe(prefs[Keys.APP_LANGUAGE])
+    }
 
     suspend fun markOnboardingSeen() {
         context.bliqDataStore.edit { prefs -> prefs[Keys.ONBOARDING_SEEN] = true }
     }
 
-    val savedConfig: Flow<DisplayConfig> = context.bliqDataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        context.bliqDataStore.edit { prefs -> prefs[Keys.APP_THEME] = mode.name }
+    }
+
+    suspend fun setLanguage(lang: AppLanguage) {
+        context.bliqDataStore.edit { prefs -> prefs[Keys.APP_LANGUAGE] = lang.name }
+    }
+
+    val savedConfig: Flow<DisplayConfig> = safeData().map { prefs ->
+        val defaults = DisplayConfig()
+        val storedText = prefs[Keys.TEXT]
+        val decryptedText = if (storedText != null) {
+            BliqCryptoManager.decryptLocal(storedText)
+        } else {
+            defaults.text
         }
-        .map { prefs ->
-            val defaults = DisplayConfig()
-            val storedText = prefs[Keys.TEXT]
-            val decryptedText = if (storedText != null) {
-                BliqCryptoManager.decryptLocal(storedText)
-            } else {
-                defaults.text
-            }
-            DisplayConfig(
-                text = decryptedText,
-                textColorArgb = prefs[Keys.TEXT_COLOR] ?: defaults.textColorArgb,
-                backgroundColorArgb = prefs[Keys.BG_COLOR] ?: defaults.backgroundColorArgb,
-                backgroundStyle = BackgroundStyleType.fromNameSafe(prefs[Keys.BG_STYLE]),
-                gradientPreset = GradientPreset.fromNameSafe(prefs[Keys.GRADIENT]),
-                animation = TextAnimationType.fromNameSafe(prefs[Keys.ANIMATION]),
-                animationSpeed = prefs[Keys.SPEED] ?: defaults.animationSpeed,
-                fontStyle = DisplayFontStyle.fromNameSafe(prefs[Keys.FONT_STYLE]),
-                autoFitSize = prefs[Keys.AUTO_FIT] ?: defaults.autoFitSize,
-                manualFontSizeSp = prefs[Keys.MANUAL_FONT_SP] ?: defaults.manualFontSizeSp,
-                letterSpacingSp = prefs[Keys.LETTER_SPACING] ?: defaults.letterSpacingSp,
-                neonGlow = prefs[Keys.NEON_GLOW] ?: defaults.neonGlow,
-                ledMatrixOverlay = prefs[Keys.LED_MATRIX] ?: defaults.ledMatrixOverlay,
-                neonBorder = prefs[Keys.NEON_BORDER] ?: defaults.neonBorder,
-                mirrorHorizontal = prefs[Keys.MIRROR] ?: defaults.mirrorHorizontal,
-                allCaps = prefs[Keys.ALL_CAPS] ?: defaults.allCaps,
-                keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: defaults.keepScreenOn,
-                orientationMode = ScreenOrientationMode.fromNameSafe(prefs[Keys.ORIENTATION]),
-                touchLockInFullScreen = prefs[Keys.TOUCH_LOCK] ?: defaults.touchLockInFullScreen,
-                oledBatterySaver = prefs[Keys.OLED_SAVER] ?: defaults.oledBatterySaver
-            ).sanitized()
-        }
+        DisplayConfig(
+            text = decryptedText,
+            textColorArgb = prefs[Keys.TEXT_COLOR] ?: defaults.textColorArgb,
+            backgroundColorArgb = prefs[Keys.BG_COLOR] ?: defaults.backgroundColorArgb,
+            backgroundStyle = BackgroundStyleType.fromNameSafe(prefs[Keys.BG_STYLE]),
+            gradientPreset = GradientPreset.fromNameSafe(prefs[Keys.GRADIENT]),
+            animation = TextAnimationType.fromNameSafe(prefs[Keys.ANIMATION]),
+            animationSpeed = prefs[Keys.SPEED] ?: defaults.animationSpeed,
+            fontStyle = DisplayFontStyle.fromNameSafe(prefs[Keys.FONT_STYLE]),
+            autoFitSize = prefs[Keys.AUTO_FIT] ?: defaults.autoFitSize,
+            manualFontSizeSp = prefs[Keys.MANUAL_FONT_SP] ?: defaults.manualFontSizeSp,
+            letterSpacingSp = prefs[Keys.LETTER_SPACING] ?: defaults.letterSpacingSp,
+            neonGlow = prefs[Keys.NEON_GLOW] ?: defaults.neonGlow,
+            ledMatrixOverlay = prefs[Keys.LED_MATRIX] ?: defaults.ledMatrixOverlay,
+            neonBorder = prefs[Keys.NEON_BORDER] ?: defaults.neonBorder,
+            mirrorHorizontal = prefs[Keys.MIRROR] ?: defaults.mirrorHorizontal,
+            allCaps = prefs[Keys.ALL_CAPS] ?: defaults.allCaps,
+            keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: defaults.keepScreenOn,
+            orientationMode = ScreenOrientationMode.fromNameSafe(prefs[Keys.ORIENTATION]),
+            touchLockInFullScreen = prefs[Keys.TOUCH_LOCK] ?: defaults.touchLockInFullScreen,
+            oledBatterySaver = prefs[Keys.OLED_SAVER] ?: defaults.oledBatterySaver,
+            peakBrightness30s = prefs[Keys.PEAK_BRIGHTNESS] ?: defaults.peakBrightness30s
+        ).sanitized()
+    }
 
     suspend fun saveConfig(config: DisplayConfig) {
         val safe = config.sanitized()
@@ -133,6 +142,7 @@ class BliqPreferences(private val context: Context) {
             prefs[Keys.ORIENTATION] = safe.orientationMode.name
             prefs[Keys.TOUCH_LOCK] = safe.touchLockInFullScreen
             prefs[Keys.OLED_SAVER] = safe.oledBatterySaver
+            prefs[Keys.PEAK_BRIGHTNESS] = safe.peakBrightness30s
         }
     }
 }

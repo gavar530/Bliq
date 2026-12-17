@@ -11,6 +11,8 @@ import com.bliq.display.data.BliqRepository
 import com.bliq.display.data.HistoryBackup
 import com.bliq.display.data.db.HistoryEntity
 import com.bliq.display.model.DisplayConfig
+import com.bliq.display.ui.i18n.AppLanguage
+import com.bliq.display.ui.theme.AppThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -21,8 +23,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -36,24 +38,27 @@ class BliqViewModel(
     private val _isFullScreen = MutableStateFlow(false)
     val isFullScreen: StateFlow<Boolean> = _isFullScreen.asStateFlow()
 
-    /** Holds raw encrypted backup JSON waiting for the user's passphrase to unlock. */
+    private val _themeMode = MutableStateFlow(AppThemeMode.DARK)
+    val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
+
+    private val _language = MutableStateFlow(AppLanguage.EN)
+    val language: StateFlow<AppLanguage> = _language.asStateFlow()
+
     private val _pendingEncryptedImport = MutableStateFlow<String?>(null)
     val pendingEncryptedImport: StateFlow<String?> = _pendingEncryptedImport.asStateFlow()
 
-    /** Real-time offline AI audit suggestions based on current DisplayConfig. */
-    val aiSuggestions: StateFlow<List<AiSuggestion>> = _config
-        .map { OfflineBliqAssistant.analyzeConfig(it) }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = emptyList()
-        )
+    /** Real-time offline AI audit suggestions localized to active app language. */
+    val aiSuggestions: StateFlow<List<AiSuggestion>> = combine(_config, _language) { cfg, lang ->
+        OfflineBliqAssistant.analyzeConfig(cfg, isHindi = lang == AppLanguage.HI)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
 
-    /** null = still loading, false = show the first-run tour, true = already seen. */
     private val _onboardingSeen = MutableStateFlow<Boolean?>(null)
     val onboardingSeen: StateFlow<Boolean?> = _onboardingSeen.asStateFlow()
 
-    /** One-shot messages for the UI (snackbars), e.g. backup results. */
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
@@ -78,9 +83,32 @@ class BliqViewModel(
                 }
         }
         viewModelScope.launch(Dispatchers.IO) {
-            // If reading fails, treat as "seen" so the tour never blocks the app.
             _onboardingSeen.value = runCatching { repository.onboardingSeenFlow.first() }
                 .getOrDefault(true)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.themeModeFlow.first() }
+                .onSuccess { _themeMode.value = it }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.languageFlow.first() }
+                .onSuccess { _language.value = it }
+        }
+    }
+
+    fun toggleTheme() {
+        val next = if (_themeMode.value == AppThemeMode.DARK) AppThemeMode.LIGHT else AppThemeMode.DARK
+        _themeMode.value = next
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.setThemeMode(next) }
+        }
+    }
+
+    fun toggleLanguage() {
+        val next = if (_language.value == AppLanguage.EN) AppLanguage.HI else AppLanguage.EN
+        _language.value = next
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.setLanguage(next) }
         }
     }
 
@@ -102,7 +130,6 @@ class BliqViewModel(
         val safeText = newText.take(DisplayConfig.MAX_TEXT_LENGTH)
         updateConfig { it.copy(text = safeText) }
 
-        // Auto-save typed text to encrypted history after the user pauses typing for 2.5 seconds
         autoHistoryJob?.cancel()
         if (safeText.isNotBlank()) {
             autoHistoryJob = viewModelScope.launch(Dispatchers.IO) {
@@ -114,7 +141,8 @@ class BliqViewModel(
 
     fun applyAiSuggestion(suggestion: AiSuggestion) {
         updateConfig(suggestion.transform)
-        _messages.tryEmit("Applied: ${suggestion.title}")
+        val prefix = if (_language.value == AppLanguage.HI) "लागू हुआ: " else "Applied: "
+        _messages.tryEmit("$prefix${suggestion.title}")
     }
 
     fun flushPendingWork() {
@@ -152,7 +180,8 @@ class BliqViewModel(
         val restored = item.toDisplayConfig().copy(
             keepScreenOn = _config.value.keepScreenOn,
             touchLockInFullScreen = _config.value.touchLockInFullScreen,
-            oledBatterySaver = _config.value.oledBatterySaver
+            oledBatterySaver = _config.value.oledBatterySaver,
+            peakBrightness30s = _config.value.peakBrightness30s
         )
         _config.value = restored
         schedulePersist(restored)

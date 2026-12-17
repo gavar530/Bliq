@@ -54,8 +54,8 @@ object DemoConfigs {
     /** Neutral demo board with every effect off, so a demo changes exactly one thing. */
     fun plain(text: String = "BLIQ"): DisplayConfig = DisplayConfig(
         text = text,
-        textColorArgb = 0xFF00F5D4L,
-        backgroundColorArgb = 0xFF0B0F1AL,
+        textColorArgb = 0xFF93C5FDL,
+        backgroundColorArgb = 0xFF090D1AL,
         backgroundStyle = BackgroundStyleType.SOLID,
         animation = TextAnimationType.NONE,
         animationSpeed = 1.2f,

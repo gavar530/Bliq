@@ -24,8 +24,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -55,6 +53,8 @@ import com.bliq.display.data.db.HistoryEntity
 import com.bliq.display.model.BackgroundStyleType
 import com.bliq.display.model.GradientPreset
 import com.bliq.display.model.TextAnimationType
+import com.bliq.display.ui.i18n.LocalBliqStrings
+import com.bliq.display.ui.theme.glassPanel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -71,6 +71,7 @@ fun HistoryBottomSheet(
     onExport: (passphrase: String?) -> Unit,
     onImport: () -> Unit
 ) {
+    val s = LocalBliqStrings.current
     var query by remember { mutableStateOf("") }
     var pinnedOnly by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -104,7 +105,7 @@ fun HistoryBottomSheet(
             ) {
                 Column {
                     Text(
-                        text = "History (${items.size})",
+                        text = "${s.historyTitle} (${items.size})",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -119,7 +120,7 @@ fun HistoryBottomSheet(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "Private vault • encrypted on this device",
+                            text = s.historyVaultBadge,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -127,7 +128,7 @@ fun HistoryBottomSheet(
                 }
                 if (items.any { !it.isPinned }) {
                     TextButton(onClick = { showClearConfirm = true }) {
-                        Text("Clear Unpinned")
+                        Text(s.clearUnpinned)
                     }
                 }
             }
@@ -138,10 +139,10 @@ fun HistoryBottomSheet(
                 OutlinedButton(onClick = { showExportDialog = true }) {
                     Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Backup")
+                    Text(s.backupBtn)
                 }
                 OutlinedButton(onClick = onImport) {
-                    Text("Restore")
+                    Text(s.restoreBtn)
                 }
             }
 
@@ -150,9 +151,10 @@ fun HistoryBottomSheet(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it.take(100) },
-                placeholder = { Text("Search saved text or numbers...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
+                placeholder = { Text(s.searchHistoryPlaceholder) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -162,12 +164,12 @@ fun HistoryBottomSheet(
                 FilterChip(
                     selected = !pinnedOnly,
                     onClick = { pinnedOnly = false },
-                    label = { Text("All") }
+                    label = { Text(s.allFilter) }
                 )
                 FilterChip(
                     selected = pinnedOnly,
                     onClick = { pinnedOnly = true },
-                    label = { Text("Pinned") }
+                    label = { Text(s.pinnedFilter) }
                 )
             }
 
@@ -181,11 +183,7 @@ fun HistoryBottomSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (items.isEmpty()) {
-                            "No history yet. Anything you type or display is auto-saved privately on this device!"
-                        } else {
-                            "No matching history found."
-                        },
+                        text = if (items.isEmpty()) s.noHistoryYet else s.noMatchingHistory,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -208,82 +206,73 @@ fun HistoryBottomSheet(
                             Modifier.background(Color(entry.backgroundColorArgb.toInt()))
                         }
 
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant
-                            ),
-                            shape = RoundedCornerShape(14.dp),
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .glassPanel(shape = RoundedCornerShape(16.dp))
                                 .clickable {
                                     onSelect(entry)
                                     onDismiss()
                                 }
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Row(
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                // Miniature signboard thumbnail
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 58.dp, height = 40.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .then(thumbBg)
-                                        .border(
-                                            width = if (entry.neonBorder) 2.dp else 1.dp,
-                                            color = Color(entry.textColorArgb.toInt()),
-                                            shape = RoundedCornerShape(8.dp)
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = entry.text.trim().take(6).ifEmpty { "B" },
+                                    .size(width = 58.dp, height = 40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .then(thumbBg)
+                                    .border(
+                                        width = if (entry.neonBorder) 2.dp else 1.dp,
                                         color = Color(entry.textColorArgb.toInt()),
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Clip
-                                    )
-                                }
+                                        shape = RoundedCornerShape(10.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = entry.text.trim().take(6).ifEmpty { "B" },
+                                    color = Color(entry.textColorArgb.toInt()),
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Clip
+                                )
+                            }
 
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = entry.text,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    val animLabel = TextAnimationType.fromNameSafe(entry.animation).label
-                                    val formattedDate = runCatching {
-                                        dateFormatter.format(Date(entry.createdAtMillis))
-                                    }.getOrDefault("")
-                                    Text(
-                                        text = "$animLabel • $formattedDate",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = entry.text,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val animLabel = TextAnimationType.fromNameSafe(entry.animation).displayLabel(s.isHindi)
+                                val formattedDate = runCatching {
+                                    dateFormatter.format(Date(entry.createdAtMillis))
+                                }.getOrDefault("")
+                                Text(
+                                    text = "$animLabel • $formattedDate",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
 
-                                IconButton(onClick = { onTogglePin(entry) }) {
-                                    Icon(
-                                        imageVector = if (entry.isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                                        contentDescription = if (entry.isPinned) "Unpin" else "Pin",
-                                        tint = if (entry.isPinned) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                            IconButton(onClick = { onTogglePin(entry) }) {
+                                Icon(
+                                    imageVector = if (entry.isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                    contentDescription = if (entry.isPinned) "Unpin" else "Pin",
+                                    tint = if (entry.isPinned) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
 
-                                IconButton(onClick = { onDelete(entry) }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Delete",
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                }
+                            IconButton(onClick = { onDelete(entry) }) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Delete",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
                             }
                         }
                     }
@@ -295,17 +284,21 @@ fun HistoryBottomSheet(
     if (showExportDialog) {
         AlertDialog(
             onDismissRequest = { showExportDialog = false },
-            title = { Text("Export History Backup") },
+            title = { Text(if (s.isHindi) "हिस्ट्री बैकअप एक्सपोर्ट करें" else "Export History Backup") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Enter an optional passphrase to lock your backup with AES-256-GCM encryption, or leave empty for standard JSON.",
+                        text = if (s.isHindi) {
+                            "AES-256 पासवर्ड लॉक के लिए पासवर्ड डालें, या सामान्य JSON के लिए खाली छोड़ दें।"
+                        } else {
+                            "Enter an optional passphrase to lock your backup with AES-256-GCM encryption, or leave empty for standard JSON."
+                        },
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(
                         value = exportPassphrase,
                         onValueChange = { exportPassphrase = it.take(64) },
-                        label = { Text("Passphrase (Optional)") },
+                        label = { Text("${s.passphraseLabel} (Optional)") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -321,12 +314,12 @@ fun HistoryBottomSheet(
                         onExport(pass)
                     }
                 ) {
-                    Text(if (exportPassphrase.isBlank()) "Export Plain JSON" else "Export Encrypted")
+                    Text(if (exportPassphrase.isBlank()) "JSON" else "AES-256")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showExportDialog = false }) {
-                    Text("Cancel")
+                    Text(s.cancelBtn)
                 }
             }
         )
@@ -335,8 +328,13 @@ fun HistoryBottomSheet(
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
-            title = { Text("Clear unpinned history?") },
-            text = { Text("Pinned favorites will stay safe. All other history entries will be removed.") },
+            title = { Text(if (s.isHindi) "अनपिन हिस्ट्री हटाएं?" else "Clear unpinned history?") },
+            text = {
+                Text(
+                    if (s.isHindi) "पिन किए गए आइटम सुरक्षित रहेंगे। बाकी सभी एंट्री हटा दी जाएंगी।"
+                    else "Pinned favorites will stay safe. All other history entries will be removed."
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -344,12 +342,12 @@ fun HistoryBottomSheet(
                         showClearConfirm = false
                     }
                 ) {
-                    Text("Clear", color = MaterialTheme.colorScheme.error)
+                    Text(s.clearUnpinned, color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirm = false }) {
-                    Text("Cancel")
+                    Text(s.cancelBtn)
                 }
             }
         )

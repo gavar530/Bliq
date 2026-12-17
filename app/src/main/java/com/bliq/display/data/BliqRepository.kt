@@ -5,6 +5,8 @@ import com.bliq.display.data.db.HistoryEntity
 import com.bliq.display.data.prefs.BliqPreferences
 import com.bliq.display.model.DisplayConfig
 import com.bliq.display.security.BliqCryptoManager
+import com.bliq.display.ui.i18n.AppLanguage
+import com.bliq.display.ui.theme.AppThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,8 +26,20 @@ class BliqRepository(
 
     val onboardingSeenFlow: Flow<Boolean> = preferences.onboardingSeen
 
+    val themeModeFlow: Flow<AppThemeMode> = preferences.themeMode
+
+    val languageFlow: Flow<AppLanguage> = preferences.language
+
     suspend fun markOnboardingSeen() {
         preferences.markOnboardingSeen()
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        preferences.setThemeMode(mode)
+    }
+
+    suspend fun setLanguage(lang: AppLanguage) {
+        preferences.setLanguage(lang)
     }
 
     /** Rows that cannot be decrypted (key lost) are skipped instead of showing blank entries. */
@@ -34,14 +48,12 @@ class BliqRepository(
         return if (plain.isNullOrBlank()) null else copy(text = plain)
     }
 
-    // Not tied to any screen, so a last-second save still completes when the user leaves the app.
     private val detachedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     suspend fun persistConfig(config: DisplayConfig) {
         preferences.saveConfig(config)
     }
 
-    /** Saves settings + history immediately (used when the app goes to the background). */
     fun persistNow(config: DisplayConfig) {
         detachedScope.launch {
             runCatching { preferences.saveConfig(config) }
@@ -101,7 +113,6 @@ class BliqRepository(
         }
     }
 
-    /** Returns how many new entries were added (existing ones are skipped). */
     suspend fun importHistoryJson(rawJson: String, passphrase: String? = null): Int {
         val parsed = if (HistoryBackup.isEncryptedBackup(rawJson)) {
             require(!passphrase.isNullOrBlank()) { "Passphrase required" }
@@ -135,7 +146,6 @@ class BliqRepository(
     }
 
     companion object {
-        /** Pinned favorites are unlimited; unpinned history keeps the newest 1000 entries. */
         const val MAX_UNPINNED_HISTORY = 1_000
     }
 }

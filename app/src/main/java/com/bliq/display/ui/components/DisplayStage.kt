@@ -49,6 +49,8 @@ import com.bliq.display.model.BackgroundStyleType
 import com.bliq.display.model.DisplayConfig
 import com.bliq.display.model.LiveTokens
 import com.bliq.display.model.TextAnimationType
+import com.bliq.display.ui.i18n.LocalBliqStrings
+import com.bliq.display.ui.theme.LocalGlassTokens
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.max
@@ -58,7 +60,7 @@ import kotlin.math.sin
 private const val STAGE_PADDING_DP = 16
 private const val MAX_TEXT_STRIP_WIDTH_PX = 60_000
 private const val MIN_AUTO_SP = 12f
-private const val MAX_AUTO_SP = 320f
+private const val MAX_AUTO_SP = 340f
 
 private fun cyclePhase(t: Double, periodSec: Double): Float =
     ((t / periodSec) % 1.0).toFloat()
@@ -121,7 +123,7 @@ private fun fitFontSizeSp(
             fits(high) -> high
             !fits(low) -> low
             else -> {
-                repeat(9) {
+                repeat(10) {
                     val mid = (low + high) / 2f
                     if (fits(mid)) low = mid else high = mid
                 }
@@ -145,10 +147,10 @@ private fun StageText(
 }
 
 /**
- * Core display canvas used by both the live preview and the full-screen stage.
+ * Core display canvas used by live previews, demo cards, and full-screen stage.
+ * - Live tokens {time}, {time12}, {date}, {day} refresh once per second when present.
+ * - Supports 30s Peak Brightness visual boost (high-luminance crisp halo).
  * - Battery-aware: frame clock only runs when an animation or strobe is active.
- * - Supports OLED True-Black Saver mode.
- * - Independent of system font-scale so displays stay consistent on every device.
  */
 @Composable
 fun DisplayStage(
@@ -156,10 +158,13 @@ fun DisplayStage(
     isPaused: Boolean = false,
     isPreview: Boolean = false,
     showPreviewBadge: Boolean = true,
+    peakBoostActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val safeConfig = remember(config) { config.sanitized() }
-    // Live placeholders like {time} / {date} are refreshed every second (only when present).
+    val strings = LocalBliqStrings.current
+    val glass = LocalGlassTokens.current
+
     val rawText = safeConfig.effectiveText
     val hasLiveTokens = remember(rawText) { LiveTokens.hasTokens(rawText) }
     val nowMillis by produceState(System.currentTimeMillis(), hasLiveTokens) {
@@ -220,14 +225,14 @@ fun DisplayStage(
         Modifier.border(
             width = if (isPreview) 3.dp else 6.dp,
             brush = Brush.linearGradient(
-                listOf(safeConfig.textColor, Color(0xFF8B5CF6), safeConfig.textColor)
+                listOf(safeConfig.textColor, Color(0xFFE88EC0), safeConfig.textColor)
             ),
             shape = stageShape
         )
     } else if (isPreview) {
         Modifier.border(
             width = 1.dp,
-            color = Color.White.copy(alpha = 0.12f),
+            color = glass.stageFrameBorder,
             shape = stageShape
         )
     } else {
@@ -256,14 +261,18 @@ fun DisplayStage(
                 safeConfig.textColor
             }
 
-            val glowShadow = if (safeConfig.neonGlow) {
-                Shadow(
+            val glowShadow = when {
+                peakBoostActive -> Shadow(
+                    color = resolvedTextColor.copy(alpha = 0.98f),
+                    offset = Offset.Zero,
+                    blurRadius = if (isPreview) 24f else 58f
+                )
+                safeConfig.neonGlow -> Shadow(
                     color = resolvedTextColor.copy(alpha = 0.85f),
                     offset = Offset.Zero,
                     blurRadius = if (isPreview) 20f else 46f
                 )
-            } else {
-                null
+                else -> null
             }
 
             val baseStyle = TextStyle(
@@ -285,8 +294,8 @@ fun DisplayStage(
 
             val padPx = with(stageDensity) { STAGE_PADDING_DP.dp.toPx() }
             val animMargin = if (animation == TextAnimationType.PULSE) 0.9f else 1f
-            val usableWidthPx = ((boxWidthPx - 2f * padPx) * 0.94f * animMargin).toInt().coerceAtLeast(8)
-            val usableHeightPx = (boxHeightPx * 0.84f * animMargin).toInt().coerceAtLeast(8)
+            val usableWidthPx = ((boxWidthPx - 2f * padPx) * 0.95f * animMargin).toInt().coerceAtLeast(8)
+            val usableHeightPx = (boxHeightPx * 0.86f * animMargin).toInt().coerceAtLeast(8)
 
             val fontSp = remember(
                 displayText,
@@ -305,8 +314,8 @@ fun DisplayStage(
                         (safeConfig.manualFontSizeSp * scale).coerceIn(12f, 340f)
                     }
                     isMarquee -> with(stageDensity) {
-                        (boxHeightPx * 0.62f).toSp().value
-                    }.coerceIn(16f, 300f)
+                        (boxHeightPx * 0.64f).toSp().value
+                    }.coerceIn(16f, 320f)
                     isVerticalScroll -> {
                         val lineCount = displayText.count { it == '\n' } + 1
                         fitFontSizeSp(
@@ -560,15 +569,15 @@ fun DisplayStage(
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .background(Color.Black.copy(alpha = 0.58f))
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "TAP FOR FULL SCREEN",
-                        color = Color.White.copy(alpha = 0.85f),
+                        text = strings.tapForFullScreen,
+                        color = Color.White.copy(alpha = 0.9f),
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.6.sp
+                        letterSpacing = 0.5.sp
                     )
                 }
             }

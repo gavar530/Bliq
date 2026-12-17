@@ -30,17 +30,19 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
@@ -51,8 +53,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -68,7 +68,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -84,13 +83,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -102,7 +96,6 @@ import com.bliq.display.model.BatteryImpact
 import com.bliq.display.model.BuiltInPresets
 import com.bliq.display.model.DisplayConfig
 import com.bliq.display.model.DisplayFontStyle
-import com.bliq.display.model.GradientPreset
 import com.bliq.display.model.LiveTokens
 import com.bliq.display.model.QuickTexts
 import com.bliq.display.model.ScreenOrientationMode
@@ -111,8 +104,9 @@ import com.bliq.display.ui.components.AiAssistantPanel
 import com.bliq.display.ui.components.AnimationDemoGrid
 import com.bliq.display.ui.components.BeforeAfterDemo
 import com.bliq.display.ui.components.ColorPickerDialog
-import com.bliq.display.ui.components.DisplayStage
+import com.bliq.display.ui.components.ColorStudioPanel
 import com.bliq.display.ui.components.DemoConfigs
+import com.bliq.display.ui.components.DisplayStage
 import com.bliq.display.ui.components.FeatureGuidePanel
 import com.bliq.display.ui.components.FeatureToggleTile
 import com.bliq.display.ui.components.FontVisualCard
@@ -120,26 +114,45 @@ import com.bliq.display.ui.components.HistoryBottomSheet
 import com.bliq.display.ui.components.IconDemoPanel
 import com.bliq.display.ui.components.OnboardingDialog
 import com.bliq.display.ui.components.PresetVisualCard
+import com.bliq.display.ui.i18n.AppLanguage
+import com.bliq.display.ui.i18n.BliqStrings
+import com.bliq.display.ui.i18n.LocalBliqStrings
+import com.bliq.display.ui.theme.AppThemeMode
+import com.bliq.display.ui.theme.BliqGlassBackdrop
+import com.bliq.display.ui.theme.LocalGlassTokens
+import com.bliq.display.ui.theme.glassPanel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
-private enum class StudioTab(val label: String, val icon: ImageVector) {
-    STYLE("Style", Icons.Default.Palette),
-    MOTION("Motion", Icons.Default.Animation),
-    EFFECTS("Effects", Icons.Default.Tune),
-    SMART("Smart", Icons.Default.AutoAwesome),
-    GUIDE("Guide", Icons.Default.Lightbulb)
+private enum class StudioTab(val icon: ImageVector) {
+    STYLE(Icons.Default.Palette),
+    MOTION(Icons.Default.Animation),
+    EFFECTS(Icons.Default.Tune),
+    AI(Icons.Default.AutoAwesome),
+    GUIDE(Icons.Default.Lightbulb);
+
+    fun title(s: BliqStrings): String = when (this) {
+        STYLE -> s.tabStyle
+        MOTION -> s.tabMotion
+        EFFECTS -> s.tabEffects
+        AI -> s.tabAi
+        GUIDE -> s.tabGuide
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorScreen(
     config: DisplayConfig,
+    themeMode: AppThemeMode,
+    language: AppLanguage,
     history: List<HistoryEntity>,
     aiSuggestions: List<AiSuggestion>,
     pendingEncryptedImport: String?,
     onboardingSeen: Boolean?,
     onOnboardingDone: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onToggleLanguage: () -> Unit,
     messages: Flow<String>,
     onTextChange: (String) -> Unit,
     onUpdateConfig: ((DisplayConfig) -> DisplayConfig) -> Unit,
@@ -156,6 +169,9 @@ fun EditorScreen(
     onUnlockEncryptedImport: (String) -> Unit,
     onDismissEncryptedImport: () -> Unit
 ) {
+    val s = LocalBliqStrings.current
+    val glass = LocalGlassTokens.current
+
     var selectedTabIndex by remember { mutableIntStateOf(0) }
     var showHistorySheet by remember { mutableStateOf(false) }
     var showTextColorPicker by remember { mutableStateOf(false) }
@@ -184,272 +200,365 @@ fun EditorScreen(
         if (uri != null) onImportHistory(uri)
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Bliq",
-                            fontWeight = FontWeight.Black,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+    BliqGlassBackdrop {
+        Scaffold(
+            containerColor = Color.Transparent,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    title = {
                         Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Security,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(12.dp)
-                            )
                             Text(
-                                text = "OFFLINE • PRIVATE",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                text = "Bliq",
+                                fontWeight = FontWeight.Black,
+                                color = MaterialTheme.colorScheme.onBackground
                             )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
-                actions = {
-                    IconButton(onClick = { showTour = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = "How Bliq works"
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            onSaveHistory()
-                            scope.launch {
-                                snackbarHostState.showSnackbar("Saved to history")
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f))
+                                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Security,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Text(
+                                    text = s.offlinePrivate,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
                             }
                         }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.BookmarkAdd,
-                            contentDescription = "Save to History"
-                        )
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent
+                    ),
+                    actions = {
+                        // Bilingual EN / हिं Language Switcher Pill
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(glass.pillFill)
+                                .border(1.dp, glass.panelBorder, RoundedCornerShape(50))
+                                .clickable(onClick = onToggleLanguage)
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = if (language == AppLanguage.EN) "हिं" else "EN",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        // Dark / Light (Sky-Blush) Theme Toggle
+                        IconButton(onClick = onToggleTheme) {
+                            Icon(
+                                imageVector = if (themeMode == AppThemeMode.DARK) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                contentDescription = "Toggle Theme",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                        IconButton(onClick = { showTour = true }) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = "Tour",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                onSaveHistory()
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(s.savedToHistory)
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.BookmarkAdd,
+                                contentDescription = "Save",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                        IconButton(onClick = { showHistorySheet = true }) {
+                            Icon(
+                                imageVector = Icons.Default.History,
+                                contentDescription = "History",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
                     }
-                    IconButton(onClick = { showHistorySheet = true }) {
-                        Icon(
-                            imageVector = Icons.Default.History,
-                            contentDescription = "Open History"
-                        )
-                    }
-                }
-            )
-        },
-        bottomBar = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
-                        )
-                    )
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Button(
-                    onClick = onLaunchFullScreen,
+                )
+            },
+            bottomBar = {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(
+                                WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+                            )
+                        )
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
-                    Icon(Icons.Default.Fullscreen, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "SHOW FULL SCREEN",
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-            }
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // 1. Live Preview Stage
-            DisplayStage(
-                config = config,
-                isPreview = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(164.dp)
-                    .clickable(onClick = onLaunchFullScreen)
-            )
-
-            // 2. Real-Time Readability & Battery Status Strip
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val contrastOk = config.contrastRatio() >= 4.5f
-                StatusPill(
-                    text = config.readabilityBadge(),
-                    tint = if (contrastOk) Color(0xFF00F5D4) else Color(0xFFFF5A5F),
-                    modifier = Modifier.weight(1f)
-                )
-                val battery = config.batteryImpact()
-                val batColor = when (battery) {
-                    BatteryImpact.ULTRA_LOW -> Color(0xFF39FF14)
-                    BatteryImpact.BALANCED -> Color(0xFF38BDF8)
-                    BatteryImpact.HIGH -> Color(0xFFFFB703)
-                }
-                StatusPill(
-                    text = "Battery: ${battery.label}",
-                    tint = batColor,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            // 3. Text / Big Number Input
-            OutlinedTextField(
-                value = config.text,
-                onValueChange = onTextChange,
-                label = { Text("Enter Text, Hindi, Emoji or Big Number") },
-                placeholder = { Text("Type message, phone number, score, shop sign...") },
-                trailingIcon = {
-                    if (config.text.isNotEmpty()) {
-                        IconButton(onClick = { onTextChange("") }) {
-                            Icon(Icons.Default.Clear, contentDescription = "Clear text")
-                        }
+                    Button(
+                        onClick = onLaunchFullScreen,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Icon(Icons.Default.Fullscreen, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = s.showFullScreen,
+                            fontWeight = FontWeight.ExtraBold
+                        )
                     }
-                },
-                supportingText = {
-                    Text("${config.text.length}/${DisplayConfig.MAX_TEXT_LENGTH} • Private on this device")
-                },
-                maxLines = 3,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // 3b. Quick text + live clock chips
-            Text(
-                text = "Quick text  •  Live tokens (replaced on screen every second)",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items(QuickTexts.items) { quick ->
-                    AssistChip(
-                        onClick = { onTextChange(quick) },
-                        label = { Text(quick) }
-                    )
-                }
-                items(LiveTokens.all) { token ->
-                    AssistChip(
-                        onClick = { onTextChange((config.text.trimEnd() + " " + token).trim()) },
-                        label = { Text(token) }
-                    )
                 }
             }
-
-            // 4. Studio tabs
-            ScrollableTabRow(
-                selectedTabIndex = selectedTabIndex,
-                containerColor = MaterialTheme.colorScheme.surface,
-                edgePadding = 4.dp,
+        ) { innerPadding ->
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                StudioTab.entries.forEachIndexed { index, tab ->
-                    val badgeCount = if (tab == StudioTab.SMART) aiSuggestions.size else 0
-                    Tab(
-                        selected = selectedTabIndex == index,
-                        onClick = { selectedTabIndex = index },
-                        icon = {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.label,
-                                modifier = Modifier.size(18.dp)
+                // 1. Live Preview Stage
+                DisplayStage(
+                    config = config,
+                    isPreview = true,
+                    peakBoostActive = config.peakBrightness30s,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(166.dp)
+                        .clickable(onClick = onLaunchFullScreen)
+                )
+
+                // 2. Glass Status Strip: Readability + Battery + Quick 30s Peak Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val contrastOk = config.contrastRatio() >= 4.5f
+                    StatusPill(
+                        text = config.readabilityBadge(s.isHindi),
+                        tint = if (contrastOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1.1f)
+                    )
+                    val battery = config.batteryImpact()
+                    val batColor = when (battery) {
+                        BatteryImpact.ULTRA_LOW -> MaterialTheme.colorScheme.primary
+                        BatteryImpact.BALANCED -> MaterialTheme.colorScheme.secondary
+                        BatteryImpact.HIGH -> MaterialTheme.colorScheme.tertiary
+                    }
+                    StatusPill(
+                        text = "${s.batteryLabel}: ${battery.displayLabel(s.isHindi)}",
+                        tint = batColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                    // Quick 30s Peak Brightness Toggle Pill
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (config.peakBrightness30s) Color(0xFFFFD60A)
+                                else glass.pillFill
                             )
+                            .border(
+                                1.dp,
+                                if (config.peakBrightness30s) Color(0xFFFFD60A) else glass.panelBorder,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable {
+                                onUpdateConfig { it.copy(peakBrightness30s = !it.peakBrightness30s) }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Bolt,
+                            contentDescription = s.peakBoostReady,
+                            tint = if (config.peakBrightness30s) Color.Black else MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = s.peakBoostReady,
+                            color = if (config.peakBrightness30s) Color.Black else MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                // 3. Glass Text Input Panel
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassPanel(shape = RoundedCornerShape(20.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = config.text,
+                        onValueChange = onTextChange,
+                        label = { Text(s.inputLabel) },
+                        placeholder = { Text(s.inputPlaceholder) },
+                        trailingIcon = {
+                            if (config.text.isNotEmpty()) {
+                                IconButton(onClick = { onTextChange("") }) {
+                                    Icon(Icons.Default.Clear, contentDescription = "Clear")
+                                }
+                            }
                         },
-                        text = {
-                            Text(
-                                text = if (badgeCount > 0) "${tab.label} ($badgeCount)" else tab.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (selectedTabIndex == index) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1
+                        supportingText = {
+                            Text("${config.text.length}/${DisplayConfig.MAX_TEXT_LENGTH} • ${s.autoEncryptedNote}")
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    // Quick starter phrases
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(QuickTexts.items) { sample ->
+                            AssistChip(
+                                onClick = { onTextChange(sample) },
+                                label = { Text(sample, style = MaterialTheme.typography.labelSmall) }
                             )
                         }
-                    )
-                }
-            }
+                    }
 
-            // 5. Tab Content with Smooth Fade Transition
-            AnimatedContent(
-                targetState = StudioTab.entries[selectedTabIndex],
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "StudioTabTransition"
-            ) { currentTab ->
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    when (currentTab) {
-                        StudioTab.STYLE -> StyleTabContent(
-                            config = config,
-                            onUpdateConfig = onUpdateConfig,
-                            onOpenTextColorPicker = { showTextColorPicker = true },
-                            onOpenBgColorPicker = { showBgColorPicker = true },
-                            onRequestFlashWarning = { showFlashWarning = true }
-                        )
-
-                        StudioTab.MOTION -> MotionTabContent(
-                            config = config,
-                            onUpdateConfig = onUpdateConfig
-                        )
-
-                        StudioTab.EFFECTS -> EffectsTabContent(
-                            config = config,
-                            onUpdateConfig = onUpdateConfig
-                        )
-
-                        StudioTab.SMART -> AiAssistantPanel(
-                            config = config,
-                            liveSuggestions = aiSuggestions,
-                            onApplySuggestion = onApplyAiSuggestion
-                        )
-
-                        StudioTab.GUIDE -> FeatureGuidePanel(onTry = onUpdateConfig)
+                    // Live Clock / Date tokens
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        item {
+                            Text(
+                                text = s.liveClockPrefix,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(end = 2.dp)
+                            )
+                        }
+                        items(LiveTokens.all) { token ->
+                            AssistChip(
+                                onClick = {
+                                    val sep = if (config.text.isEmpty() || config.text.endsWith(" ") || config.text.endsWith("\n")) "" else " "
+                                    onTextChange(config.text + sep + token)
+                                },
+                                label = { Text(token, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(14.dp))
+                // 4. Frosted Glass Tab Bar
+                ScrollableTabRow(
+                    selectedTabIndex = selectedTabIndex,
+                    edgePadding = 4.dp,
+                    containerColor = Color.Transparent,
+                    divider = {},
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassPanel(shape = RoundedCornerShape(16.dp))
+                ) {
+                    StudioTab.entries.forEachIndexed { index, tab ->
+                        val badgeCount = if (tab == StudioTab.AI) aiSuggestions.size else 0
+                        val tabTitle = tab.title(s)
+                        Tab(
+                            selected = selectedTabIndex == index,
+                            onClick = { selectedTabIndex = index },
+                            icon = {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tabTitle,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = if (badgeCount > 0) "$tabTitle ($badgeCount)" else tabTitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selectedTabIndex == index) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
+                        )
+                    }
+                }
+
+                // 5. Tab Content
+                AnimatedContent(
+                    targetState = StudioTab.entries[selectedTabIndex],
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "StudioTabTransition"
+                ) { currentTab ->
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        when (currentTab) {
+                            StudioTab.STYLE -> StyleTabContent(
+                                config = config,
+                                onUpdateConfig = onUpdateConfig,
+                                onOpenTextColorPicker = { showTextColorPicker = true },
+                                onOpenBgColorPicker = { showBgColorPicker = true },
+                                onRequestFlashWarning = { showFlashWarning = true }
+                            )
+
+                            StudioTab.MOTION -> MotionTabContent(
+                                config = config,
+                                onUpdateConfig = onUpdateConfig
+                            )
+
+                            StudioTab.EFFECTS -> EffectsTabContent(
+                                config = config,
+                                onUpdateConfig = onUpdateConfig
+                            )
+
+                            StudioTab.AI -> AiAssistantPanel(
+                                config = config,
+                                liveSuggestions = aiSuggestions,
+                                onApplySuggestion = onApplyAiSuggestion
+                            )
+
+                            StudioTab.GUIDE -> FeatureGuidePanel(
+                                onTry = { transform ->
+                                    onUpdateConfig(transform)
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            if (s.isHindi) "प्रीव्यू पर लागू हुआ" else "Applied to live preview"
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+            }
         }
     }
 
     if (showTextColorPicker) {
         ColorPickerDialog(
-            title = "Custom Text Color",
+            title = s.textColor,
             initialColorArgb = config.textColorArgb,
             onDismiss = { showTextColorPicker = false },
             onColorSelected = { argb ->
@@ -461,7 +570,7 @@ fun EditorScreen(
 
     if (showBgColorPicker) {
         ColorPickerDialog(
-            title = "Custom Background Color",
+            title = s.backgroundTitle,
             initialColorArgb = config.backgroundColorArgb,
             onDismiss = { showBgColorPicker = false },
             onColorSelected = { argb ->
@@ -481,8 +590,8 @@ fun EditorScreen(
                 onDeleteHistory(deleted)
                 scope.launch {
                     val res = snackbarHostState.showSnackbar(
-                        message = "Deleted from history",
-                        actionLabel = "UNDO",
+                        message = s.deletedFromHistory,
+                        actionLabel = s.undo,
                         duration = SnackbarDuration.Short
                     )
                     if (res == SnackbarResult.ActionPerformed) {
@@ -510,17 +619,14 @@ fun EditorScreen(
                 unlockPassphrase = ""
                 onDismissEncryptedImport()
             },
-            title = { Text("Unlock Encrypted Backup") },
+            title = { Text(s.unlockBackupTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "This Bliq backup is AES-256 encrypted. Enter its passphrase to restore your history.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    Text(text = s.unlockBackupBody, style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(
                         value = unlockPassphrase,
                         onValueChange = { unlockPassphrase = it.take(64) },
-                        label = { Text("Passphrase") },
+                        label = { Text(s.passphraseLabel) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -536,7 +642,7 @@ fun EditorScreen(
                         onUnlockEncryptedImport(p)
                     }
                 ) {
-                    Text("Unlock & Import")
+                    Text(s.unlockImportBtn)
                 }
             },
             dismissButton = {
@@ -546,7 +652,7 @@ fun EditorScreen(
                         onDismissEncryptedImport()
                     }
                 ) {
-                    Text("Cancel")
+                    Text(s.cancelBtn)
                 }
             }
         )
@@ -555,13 +661,8 @@ fun EditorScreen(
     if (showFlashWarning) {
         AlertDialog(
             onDismissRequest = { showFlashWarning = false },
-            title = { Text("Flashing lights warning") },
-            text = {
-                Text(
-                    "Flash mode makes the whole screen blink. Flashing lights can trigger " +
-                        "seizures in people with photosensitive epilepsy. Use it carefully."
-                )
-            },
+            title = { Text(s.flashWarningTitle) },
+            text = { Text(s.flashWarningBody) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -569,12 +670,12 @@ fun EditorScreen(
                         showFlashWarning = false
                     }
                 ) {
-                    Text("I understand")
+                    Text(s.understandBtn)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showFlashWarning = false }) {
-                    Text("Cancel")
+                    Text(s.cancelBtn)
                 }
             }
         )
@@ -584,7 +685,7 @@ fun EditorScreen(
         OnboardingDialog(
             onFinish = {
                 showTour = false
-                onOnboardingDone()
+                if (onboardingSeen == false) onOnboardingDone()
             }
         )
     }
@@ -598,10 +699,10 @@ private fun StyleTabContent(
     onOpenBgColorPicker: () -> Unit,
     onRequestFlashWarning: () -> Unit
 ) {
-    SectionCard(
-        title = "Real-Use Presets",
-        hint = "Each card is a live mini screen. Tap one to use that look with your own text."
-    ) {
+    val s = LocalBliqStrings.current
+
+    // 1. Live Scene Presets
+    GlassSectionCard(title = s.quickPresetsTitle) {
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(vertical = 2.dp)
@@ -613,8 +714,7 @@ private fun StyleTabContent(
                         onUpdateConfig { current ->
                             preset.config.copy(
                                 text = if (current.text.isBlank()) preset.config.text else current.text,
-                                keepScreenOn = current.keepScreenOn,
-                                touchLockInFullScreen = current.touchLockInFullScreen
+                                keepScreenOn = current.keepScreenOn
                             )
                         }
                     }
@@ -623,100 +723,17 @@ private fun StyleTabContent(
         }
     }
 
-    SectionCard(
-        title = "Text Color",
-        hint = "Choose a color that stands out from the background. The Readability badge under the preview tells you if it is easy to read."
-    ) {
-        ColorSwatchRow(
-            presets = DisplayConfig.TEXT_COLOR_PRESETS,
-            selectedArgb = config.textColorArgb,
-            onSelect = { argb -> onUpdateConfig { it.copy(textColorArgb = argb) } },
-            onOpenCustom = onOpenTextColorPicker
-        )
-    }
+    // 2. Redesigned Glass Color Studio
+    ColorStudioPanel(
+        config = config,
+        onUpdateConfig = onUpdateConfig,
+        onOpenTextColorPicker = onOpenTextColorPicker,
+        onOpenBgColorPicker = onOpenBgColorPicker,
+        onRequestFlashWarning = onRequestFlashWarning
+    )
 
-    SectionCard(
-        title = "Background",
-        hint = "Solid, gradient or flash. The preview above updates instantly."
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BackgroundStyleType.entries.forEach { bgStyle ->
-                FilterChip(
-                    selected = config.backgroundStyle == bgStyle,
-                    onClick = {
-                        if (bgStyle == BackgroundStyleType.STROBE &&
-                            config.backgroundStyle != BackgroundStyleType.STROBE
-                        ) {
-                            onRequestFlashWarning()
-                        } else {
-                            onUpdateConfig { it.copy(backgroundStyle = bgStyle) }
-                        }
-                    },
-                    label = { Text(bgStyle.label) }
-                )
-            }
-        }
-        Text(
-            text = config.backgroundStyle.useCaseHint,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
-        )
-
-        if (config.backgroundStyle == BackgroundStyleType.GRADIENT) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(GradientPreset.entries) { grad ->
-                    val isSelected = config.gradientPreset == grad
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.clickable {
-                            onUpdateConfig { it.copy(gradientPreset = grad) }
-                        }
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(Color(grad.startArgb.toInt()), Color(grad.endArgb.toInt()))
-                                    )
-                                )
-                                .border(
-                                    width = if (isSelected) 3.dp else 1.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                    shape = CircleShape
-                                )
-                        )
-                        Text(
-                            text = grad.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                    }
-                }
-            }
-        } else {
-            ColorSwatchRow(
-                presets = DisplayConfig.BG_COLOR_PRESETS,
-                selectedArgb = config.backgroundColorArgb,
-                onSelect = { argb ->
-                    onUpdateConfig {
-                        it.copy(
-                            backgroundColorArgb = argb,
-                            oledBatterySaver = (argb and 0xFFFFFFL) == 0L && it.oledBatterySaver
-                        )
-                    }
-                },
-                onOpenCustom = onOpenBgColorPicker
-            )
-        }
-    }
-
-    SectionCard(
-        title = "Typography & Size",
-        hint = "Every font card shows the real letters and what the font is best for."
-    ) {
+    // 3. Visual Font Gallery & Sizing
+    GlassSectionCard(title = s.typographyTitle) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(DisplayFontStyle.entries) { font ->
                 FontVisualCard(
@@ -730,19 +747,19 @@ private fun StyleTabContent(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        val fitSample = DemoConfigs.plain("Big & clear").copy(
-            textColorArgb = config.textColorArgb,
-            fontStyle = config.fontStyle
-        )
+        val autoFitDemo = DemoConfigs.plain("98765 43210")
+            .copy(textColorArgb = config.textColorArgb, fontStyle = config.fontStyle)
         FeatureToggleTile(
-            title = "Auto-Fit to Screen",
-            subtitle = "Measures the real text so words never get cut off on any phone",
+            title = s.autoFitTitle,
+            subtitle = s.autoFitSubtitle,
             checked = config.autoFitSize,
             onCheckedChange = { enabled -> onUpdateConfig { it.copy(autoFitSize = enabled) } },
             demo = {
                 BeforeAfterDemo(
-                    withoutFeature = fitSample.copy(autoFitSize = false, manualFontSizeSp = 28f),
-                    withFeature = fitSample.copy(autoFitSize = true)
+                    before = autoFitDemo.copy(autoFitSize = false, manualFontSizeSp = 30f),
+                    after = autoFitDemo.copy(autoFitSize = true),
+                    beforeLabel = "MANUAL",
+                    afterLabel = "AUTO-FIT"
                 )
             }
         )
@@ -750,7 +767,7 @@ private fun StyleTabContent(
         if (!config.autoFitSize) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Font Size: ${config.manualFontSizeSp.toInt()} sp",
+                text = "${s.fontSizeLabel}: ${config.manualFontSizeSp.toInt()} sp",
                 style = MaterialTheme.typography.labelMedium
             )
             Slider(
@@ -762,7 +779,7 @@ private fun StyleTabContent(
 
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Letter Spacing: ${config.letterSpacingSp.toInt()} sp",
+            text = "${s.letterSpacingLabel}: ${config.letterSpacingSp.toInt()} sp",
             style = MaterialTheme.typography.labelMedium
         )
         Slider(
@@ -778,10 +795,11 @@ private fun MotionTabContent(
     config: DisplayConfig,
     onUpdateConfig: ((DisplayConfig) -> DisplayConfig) -> Unit
 ) {
+    val s = LocalBliqStrings.current
     if (config.animation != TextAnimationType.NONE) {
-        SectionCard(title = "Animation Speed") {
+        GlassSectionCard(title = s.animationSpeedTitle) {
             Text(
-                text = "Speed: ${String.format(java.util.Locale.US, "%.2fx", config.animationSpeed)}",
+                text = "${s.speedLabel}: ${String.format(java.util.Locale.US, "%.2fx", config.animationSpeed)}",
                 style = MaterialTheme.typography.labelMedium
             )
             Slider(
@@ -792,12 +810,10 @@ private fun MotionTabContent(
         }
     }
 
-    SectionCard(
-        title = "Choose Motion",
-        hint = "Every card plays its real animation in your colors, so you see exactly what it does before you pick it."
-    ) {
+    GlassSectionCard(title = s.chooseMotionTitle) {
         AnimationDemoGrid(
-            current = config,
+            selected = config.animation,
+            style = config,
             onSelect = { anim -> onUpdateConfig { it.copy(animation = anim) } }
         )
     }
@@ -808,144 +824,167 @@ private fun EffectsTabContent(
     config: DisplayConfig,
     onUpdateConfig: ((DisplayConfig) -> DisplayConfig) -> Unit
 ) {
-    // One neutral sample board in the user's own color and font; each demo changes exactly one thing.
-    val sample = DemoConfigs.plain("BLIQ").copy(
+    val s = LocalBliqStrings.current
+    val base = DemoConfigs.plain("BLIQ").copy(
         textColorArgb = config.textColorArgb,
+        backgroundColorArgb = config.backgroundColorArgb,
         fontStyle = config.fontStyle
     )
 
-    SectionCard(
-        title = "Visual Effects",
-        hint = "Each effect shows the same board WITHOUT and WITH it, live."
-    ) {
+    GlassSectionCard(title = s.visualEffectsTitle) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FeatureToggleTile(
-                title = "Neon Text Glow",
-                subtitle = "A glowing halo behind the letters. Pops in dark venues.",
+                title = if (s.isHindi) "नियॉन टेक्स्ट ग्लो" else "Neon Text Glow",
+                subtitle = if (s.isHindi) "अक्षरों के पीछे चमकदार हेलो — अंधेरे में शानदार दिखता है"
+                else "Adds a luminous halo behind letters — pops in dark venues",
                 checked = config.neonGlow,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(neonGlow = v) } },
-                demo = { BeforeAfterDemo(sample, sample.copy(neonGlow = true)) }
+                demo = { BeforeAfterDemo(before = base.copy(neonGlow = false), after = base.copy(neonGlow = true)) }
             )
 
             FeatureToggleTile(
-                title = "LED Dot-Matrix Overlay",
-                subtitle = "Turns the screen into a stadium LED billboard.",
+                title = if (s.isHindi) "LED डॉट-मैट्रिक्स ओवरले" else "LED Dot-Matrix Overlay",
+                subtitle = if (s.isHindi) "स्क्रीन को असली स्टेडियम LED बोर्ड जैसा लुक देता है"
+                else "Turns your screen into an authentic stadium LED billboard",
                 checked = config.ledMatrixOverlay,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(ledMatrixOverlay = v) } },
-                demo = {
-                    val led = sample.copy(text = "3 : 2", fontStyle = DisplayFontStyle.DIGITAL)
-                    BeforeAfterDemo(led, led.copy(ledMatrixOverlay = true, neonGlow = true))
-                }
+                demo = { BeforeAfterDemo(before = base.copy(ledMatrixOverlay = false), after = base.copy(ledMatrixOverlay = true)) }
             )
 
             FeatureToggleTile(
-                title = "Glowing Neon Border",
-                subtitle = "Frames the screen with a two-color glowing rim.",
+                title = if (s.isHindi) "ग्लोइंग बॉर्डर" else "Glowing Frame Border",
+                subtitle = if (s.isHindi) "पूरी स्क्रीन के चारों ओर चमकदार फ्रेम जोड़ता है"
+                else "Frames the full screen with a luminous dual-tone rim",
                 checked = config.neonBorder,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(neonBorder = v) } },
-                demo = { BeforeAfterDemo(sample, sample.copy(neonBorder = true)) }
+                demo = { BeforeAfterDemo(before = base.copy(neonBorder = false), after = base.copy(neonBorder = true)) }
             )
 
             FeatureToggleTile(
-                title = "Mirror / Flip (Car Windshield HUD)",
-                subtitle = "Flips the text so it reads correctly in a reflection on glass.",
+                title = if (s.isHindi) "मिरर / फ्लिप (कार विंडशील्ड HUD)" else "Mirror / Flip (Car Windshield HUD)",
+                subtitle = if (s.isHindi) "टेक्स्ट को उल्टा करता है ताकि कार के शीशे पर सीधा दिखे"
+                else "Flips text horizontally so windshield reflections read forward",
                 checked = config.mirrorHorizontal,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(mirrorHorizontal = v) } },
                 demo = {
-                    val hud = sample.copy(text = "BLIQ 24")
-                    BeforeAfterDemo(hud, hud.copy(mirrorHorizontal = true))
+                    val hud = base.copy(text = "HUD")
+                    BeforeAfterDemo(before = hud.copy(mirrorHorizontal = false), after = hud.copy(mirrorHorizontal = true))
                 }
             )
 
             FeatureToggleTile(
-                title = "UPPERCASE Text",
-                subtitle = "Capital letters are easier to read from far away.",
+                title = if (s.isHindi) "बड़े अक्षर (UPPERCASE)" else "UPPERCASE Text",
+                subtitle = if (s.isHindi) "दूर से पढ़ने के लिए सभी अक्षर कैपिटल करता है"
+                else "Forces capital letters for maximum distance readability",
                 checked = config.allCaps,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(allCaps = v) } },
                 demo = {
-                    val words = sample.copy(text = "Hello World")
-                    BeforeAfterDemo(words, words.copy(allCaps = true))
+                    val sample = base.copy(text = "Hello")
+                    BeforeAfterDemo(before = sample.copy(allCaps = false), after = sample.copy(allCaps = true))
                 }
             )
         }
     }
 
-    SectionCard(
-        title = "Pro Controls & Battery",
-        hint = "Settings for long events, crowds and keeping the screen alive."
-    ) {
+    GlassSectionCard(title = s.proControlsTitle) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FeatureToggleTile(
-                title = "OLED True-Black Battery Saver",
-                subtitle = "Pure black pixels are switched off on OLED screens, so the battery lasts longer.",
-                checked = config.oledBatterySaver,
-                onCheckedChange = { v -> onUpdateConfig { it.copy(oledBatterySaver = v) } },
+                title = s.peakBrightnessTitle,
+                subtitle = s.peakBrightnessSubtitle,
+                checked = config.peakBrightness30s,
+                onCheckedChange = { v -> onUpdateConfig { it.copy(peakBrightness30s = v) } },
                 demo = {
-                    val grey = sample.copy(text = "SAVE", backgroundColorArgb = 0xFF334155L)
-                    BeforeAfterDemo(grey, grey.copy(oledBatterySaver = true))
+                    IconDemoPanel(
+                        icon = Icons.Default.Bolt,
+                        tint = Color(0xFFFFD60A),
+                        caption = if (s.isHindi) "30s मैक्सिमम हार्डवेयर व HDR पीक ब्राइटनेस" else "30s Max Hardware & HDR Peak Brightness"
+                    )
                 }
             )
 
             FeatureToggleTile(
-                title = "Touch-Lock in Full Screen",
-                subtitle = "Ignores accidental taps in crowds. Long-press anywhere to unlock.",
+                title = if (s.isHindi) "OLED ट्रू-ब्लैक बैटरी सेवर" else "OLED True-Black Battery Saver",
+                subtitle = if (s.isHindi) "ब्लैक पिक्सेल बंद करके बैटरी की बचत करता है"
+                else "Turns off black pixels on OLED screens for longer display life",
+                checked = config.oledBatterySaver,
+                onCheckedChange = { v -> onUpdateConfig { it.copy(oledBatterySaver = v) } },
+                demo = {
+                    val tinted = base.copy(backgroundColorArgb = 0xFF1E293BL)
+                    BeforeAfterDemo(
+                        before = tinted.copy(oledBatterySaver = false),
+                        after = tinted.copy(oledBatterySaver = true),
+                        beforeLabel = "NORMAL",
+                        afterLabel = "TRUE BLACK"
+                    )
+                }
+            )
+
+            FeatureToggleTile(
+                title = if (s.isHindi) "फुल स्क्रीन में टच-लॉक" else "Touch-Lock in Full Screen",
+                subtitle = if (s.isHindi) "भीड़ या कार में गलती से टच होने से बचाता है"
+                else "Blocks accidental taps in crowds (long-press anywhere to unlock)",
                 checked = config.touchLockInFullScreen,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(touchLockInFullScreen = v) } },
                 demo = {
                     IconDemoPanel(
                         icon = Icons.Default.Lock,
-                        caption = "While locked, taps do nothing. Hold your finger down to unlock."
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        caption = if (s.isHindi) "अनलॉक करने के लिए कहीं भी दबाए रखें" else "Long-press anywhere to unlock"
                     )
                 }
             )
 
             FeatureToggleTile(
-                title = "Keep Screen Awake",
-                subtitle = "The phone will not go to sleep while your board is showing.",
+                title = if (s.isHindi) "स्क्रीन हमेशा ऑन रखें" else "Keep Screen Awake",
+                subtitle = if (s.isHindi) "बोर्ड दिखाते समय फोन लॉक नहीं होगा"
+                else "Prevents phone from sleeping while showing your board",
                 checked = config.keepScreenOn,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(keepScreenOn = v) } },
                 demo = {
                     IconDemoPanel(
                         icon = Icons.Default.Visibility,
-                        caption = "Screen stays on in full screen. Normal sleep returns when you exit."
+                        tint = MaterialTheme.colorScheme.primary,
+                        caption = if (s.isHindi) "फुल स्क्रीन में स्क्रीन हमेशा चालू रहेगी" else "Screen stays lit while full-screen is open"
                     )
                 }
             )
 
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Full-Screen Orientation",
+                text = s.orientationTitle,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                fontWeight = FontWeight.SemiBold
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ScreenOrientationMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = config.orientationMode == mode,
-                        onClick = { onUpdateConfig { it.copy(orientationMode = mode) } },
-                        label = { Text(mode.label) }
-                    )
-                }
-            }
             Text(
-                text = "Landscape suits wide banners, Portrait suits big numbers. On tablets and foldables Android may ignore this.",
+                text = s.smartAutoRotateTitle,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(ScreenOrientationMode.entries) { mode ->
+                    FilterChip(
+                        selected = config.orientationMode == mode,
+                        onClick = { onUpdateConfig { it.copy(orientationMode = mode) } },
+                        label = { Text(mode.displayLabel(s.isHindi)) }
+                    )
+                }
+            }
 
+            Spacer(modifier = Modifier.height(6.dp))
             OutlinedButton(
                 onClick = {
                     onUpdateConfig { current ->
                         DisplayConfig(
                             text = current.text,
                             keepScreenOn = current.keepScreenOn,
-                            touchLockInFullScreen = current.touchLockInFullScreen,
                             orientationMode = current.orientationMode
                         )
                     }
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
             ) {
-                Text("Reset Style to Default")
+                Text(s.resetStyle)
             }
         }
     }
@@ -957,12 +996,13 @@ private fun StatusPill(
     tint: Color,
     modifier: Modifier = Modifier
 ) {
+    val glass = LocalGlassTokens.current
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(tint.copy(alpha = 0.12f))
-            .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(glass.pillFill)
+            .border(1.dp, tint.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -976,86 +1016,23 @@ private fun StatusPill(
 }
 
 @Composable
-private fun SectionCard(
+private fun GlassSectionCard(
     title: String,
-    hint: String? = null,
     content: @Composable () -> Unit
 ) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glassPanel(shape = RoundedCornerShape(22.dp))
+            .padding(14.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            if (hint != null) {
-                Text(
-                    text = hint,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            content()
-        }
-    }
-}
-
-@Composable
-private fun ColorSwatchRow(
-    presets: List<Long>,
-    selectedArgb: Long,
-    onSelect: (Long) -> Unit,
-    onOpenCustom: () -> Unit
-) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        item {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                    .clickable(onClick = onOpenCustom),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Palette,
-                    contentDescription = "Custom Color",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-        items(presets) { argb ->
-            val selected = argb == selectedArgb
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color(argb.toInt()))
-                    .border(
-                        width = if (selected) 3.dp else 1.dp,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                        shape = CircleShape
-                    )
-                    .clickable { onSelect(argb) }
-            )
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        content()
     }
 }

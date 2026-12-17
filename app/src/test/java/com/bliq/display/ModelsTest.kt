@@ -52,7 +52,7 @@ class ModelsTest {
 
     @Test
     fun oldSavedValuesFromFutureOrCorruptDataFallBackSafely() {
-        assertEquals(ScreenOrientationMode.AUTO, ScreenOrientationMode.fromNameSafe("SOMETHING_NEW"))
+        assertEquals(ScreenOrientationMode.SMART, ScreenOrientationMode.fromNameSafe("SOMETHING_NEW"))
         assertEquals(GradientPreset.MIDNIGHT, GradientPreset.fromNameSafe(null))
         assertEquals(DisplayFontStyle.BOLD_SANS, DisplayFontStyle.fromNameSafe(""))
     }
